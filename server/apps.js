@@ -104,10 +104,25 @@ export async function view(t, on, { secure, host } = {}) {
   // On the computer that runs it, the app is simply at its own address there.
   if (t.place === 'device') { out.root = app.root || ''; out.port = app.at?.port || 0; }
   const name = host.replace(/:\d+$/, '').toLowerCase();
-  if (outside().includes(name)) return { ...out, why: t.place === 'device' ? `This app runs on ${t.device}. You can see it there, and on your home network.` : 'This app runs on your server. You can see it on your home network.' };
+  if (outside().includes(name)) {
+    if (!config.previewHosts.length) return { ...out, why: 'To see apps away from home, give them an address: qowdi host preview <name>' };
+    if (!front(app)) return { ...out, why: 'Too many apps are open. Stop another one first.' };
+    app.home = name; return { ...out, url: `https://${app.host}/__qowdi/${app.key}` };
+  }
   const kind = secure ? 'https' : 'http'; const server = await entry(app, kind);
   return { ...out, url: `${kind}://${name}:${server.address().port}/__qowdi/${app.key}` };
 }
+
+// From the internet an app has a name of its own instead of a port. It is never the name of Qowdi, and the gate in front is the same.
+const names = () => config.previewHosts.map((h) => h.toLowerCase()); const nameOf = (req) => (req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
+export const isFront = (req) => names().includes(nameOf(req));
+function front(app) {
+  const all = names(); if (all.includes(app.host)) return app.host; const taken = new Set([...apps.values()].map((a) => a.host)); const from = createHash('sha256').update(app.id).digest()[0];
+  return app.host = all.map((_, i) => all[(from + i) % all.length]).find((h) => !taken.has(h));
+}
+const shown = (req) => [...apps.values()].find((a) => a.host === nameOf(req));
+export function serveFront(req, res) { req.away = true; const app = shown(req); if (!app) return page(res, 404, 'This app is not running.'); handle(app, req, res).catch((e) => page(res, 500, e.status ? e.message : 'This could not be shown.')); }
+export function wireFront(req, socket, head) { req.away = true; const app = shown(req); app ? wire(app, req, socket, head) : socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n'); }
 
 const entry = (app, kind) => app.gates[kind] ||= gate(app, kind).catch((e) => { delete app.gates[kind]; throw e; });
 function shut(server) { server.close(); server.closeAllConnections(); for (const s of server.wires) s.destroy(); }
@@ -127,18 +142,17 @@ async function gate(app, kind) {
 }
 const cookieName = (req) => `qw-${req.socket.localPort}`;
 function allowed(app, req) {
-  const name = (req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
-  return allowedHosts().has(name) && apps.get(app.id) === app && !!get('SELECT 1 FROM threads WHERE id=?', app.id);
+  return (req.away ? app.host === nameOf(req) : allowedHosts().has(nameOf(req))) && apps.get(app.id) === app && !!get('SELECT 1 FROM threads WHERE id=?', app.id);
 }
 const signed = (app, req) => (req.headers.cookie || '').split(/;\s*/).includes(`${cookieName(req)}=${app.key}`);
-const scheme = (req) => req.socket.encrypted ? 'https' : 'http';
-const frame = (req) => `frame-ancestors ${scheme(req)}://${(req.headers.host || '').replace(/:\d+$/, '')}:${req.socket.encrypted ? config.lanPort : config.port}`;
+const scheme = (req) => req.away || req.socket.encrypted ? 'https' : 'http';
+const frame = (app, req) => req.away ? `frame-ancestors https://${app.home}` : `frame-ancestors ${scheme(req)}://${(req.headers.host || '').replace(/:\d+$/, '')}:${req.socket.encrypted ? config.lanPort : config.port}`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (x) => `&#${x.charCodeAt(0)};`);
 function page(res, status, text, again) { if (res.headersSent) return res.destroy(); res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><meta name=color-scheme content="light dark">${again ? '<meta http-equiv=refresh content=2>' : ''}<title>Preview</title><body style="font:15px system-ui;margin:0;min-height:100vh;display:grid;place-items:center;opacity:.6">${esc(text)}`); }
 
 // The page says which address it is on, so the preview can show it, and what goes wrong in it, so the agent can correct that. Only Qowdi hears it.
 const TAG = '<script src="/__qowdi.js"></script>';
-const teller = (req) => `(()=>{const get=fetch,seen=new Set();const bad=(t)=>{t=String(t).slice(0,600);if(seen.size>9||seen.has(t))return;seen.add(t);get('/__qowdi/faults',{method:'POST',body:JSON.stringify({text:t,path:location.pathname}),keepalive:true}).catch(()=>{})};const str=(x)=>{if(!x||typeof x!=='object')return String(x);if(x.message){const m=(x.name||'Error')+': '+x.message,s=String(x.stack||'');return s.includes(x.message)?s:s?m+' at '+s:m}let j='{}';try{j=JSON.stringify(x)||j}catch{}return j==='{}'?String(x):j};addEventListener('error',(e)=>{const n=e.target;if(n&&n!==window&&n.tagName){const u=n.src||n.href;if(u)bad('Could not load '+u)}else bad(e.message+(e.filename?' ('+e.filename+':'+e.lineno+':'+e.colno+')':''))},true);addEventListener('unhandledrejection',(e)=>bad('Unhandled rejection: '+str(e.reason)));const ce=console.error;console.error=function(...a){bad(a.map(str).join(' '));return ce.apply(this,a)};if(parent===self)return;const to=${JSON.stringify(frame(req).split(' ')[1])};let was;const say=()=>{const p=location.pathname+location.search+location.hash;if(p!==was)parent.postMessage({qowdi:'page',path:was=p},to)};for(const k of['pushState','replaceState']){const f=history[k];history[k]=function(...a){const r=f.apply(this,a);say();return r}}addEventListener('popstate',say);addEventListener('hashchange',say);addEventListener('pageshow',()=>{was=null;say()});say()})()`;
+const teller = (app, req) => `(()=>{const get=fetch,seen=new Set();const bad=(t)=>{t=String(t).slice(0,600);if(seen.size>9||seen.has(t))return;seen.add(t);get('/__qowdi/faults',{method:'POST',body:JSON.stringify({text:t,path:location.pathname}),keepalive:true}).catch(()=>{})};const str=(x)=>{if(!x||typeof x!=='object')return String(x);if(x.message){const m=(x.name||'Error')+': '+x.message,s=String(x.stack||'');return s.includes(x.message)?s:s?m+' at '+s:m}let j='{}';try{j=JSON.stringify(x)||j}catch{}return j==='{}'?String(x):j};addEventListener('error',(e)=>{const n=e.target;if(n&&n!==window&&n.tagName){const u=n.src||n.href;if(u)bad('Could not load '+u)}else bad(e.message+(e.filename?' ('+e.filename+':'+e.lineno+':'+e.colno+')':''))},true);addEventListener('unhandledrejection',(e)=>bad('Unhandled rejection: '+str(e.reason)));const ce=console.error;console.error=function(...a){bad(a.map(str).join(' '));return ce.apply(this,a)};if(parent===self)return;const to=${JSON.stringify(frame(app, req).split(' ')[1])};let was;const say=()=>{const p=location.pathname+location.search+location.hash;if(p!==was)parent.postMessage({qowdi:'page',path:was=p},to)};for(const k of['pushState','replaceState']){const f=history[k];history[k]=function(...a){const r=f.apply(this,a);say();return r}}addEventListener('popstate',say);addEventListener('hashchange',say);addEventListener('pageshow',()=>{was=null;say()});say()})()`;
 const isPage = (req) => req.method === 'GET' && ['iframe', 'document'].includes(req.headers['sec-fetch-dest']);
 const tagged = (html) => { const m = /<head(\s[^>]*)?>/i.exec(html) || /<html(\s[^>]*)?>/i.exec(html) || /<!doctype[^>]*>/i.exec(html); const at = m ? m.index + m[0].length : 0; return html.slice(0, at) + TAG + html.slice(at); };
 // Waits for the start of the page, puts the line in and lets the rest pass as it comes.
@@ -147,11 +161,11 @@ function tag() { let first = ''; const open = (t) => { const s = first; first = 
 async function handle(app, req, res) {
   if (!allowed(app, req)) return page(res, 404, 'This app is not running.');
   const [, ticket, to] = /^\/__qowdi\/([\w-]+)(?:\?to=(.*))?$/.exec(req.url) || [];
-  if (ticket === app.key) { let goal = '/'; try { const u = new URL(decodeURIComponent(to || '/'), 'http://x'); if (u.host === 'x') goal = `/${(u.pathname + u.search + u.hash).replace(/^[/\\]+/, '')}`; } catch { /* the front page */ } res.writeHead(303, { Location: goal, 'Set-Cookie': `${cookieName(req)}=${app.key}; Path=/; HttpOnly; SameSite=Lax${req.socket.encrypted ? '; Secure' : ''}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); return res.end(); }
+  if (ticket === app.key) { let goal = '/'; try { const u = new URL(decodeURIComponent(to || '/'), 'http://x'); if (u.host === 'x') goal = `/${(u.pathname + u.search + u.hash).replace(/^[/\\]+/, '')}`; } catch { /* the front page */ } res.writeHead(303, { Location: goal, 'Set-Cookie': `${cookieName(req)}=${app.key}; Path=/; HttpOnly; SameSite=Lax${scheme(req) === 'https' ? '; Secure' : ''}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); return res.end(); }
   if (!signed(app, req)) return page(res, 403, 'Open this preview from Qowdi.');
   // A background worker would stay in the browser and answer for the next app on this port.
   if (req.headers['service-worker']) return page(res, 404, 'Not in a preview.');
-  if (req.url === '/__qowdi.js') { res.writeHead(200, { 'Content-Type': TYPES.js, 'Cache-Control': 'no-store' }); return res.end(teller(req)); }
+  if (req.url === '/__qowdi.js') { res.writeHead(200, { 'Content-Type': TYPES.js, 'Cache-Control': 'no-store' }); return res.end(teller(app, req)); }
   if (req.url === '/__qowdi/faults') {
     if (req.method !== 'POST' || req.headers.origin !== `${scheme(req)}://${req.headers.host}`) return page(res, 403, 'Not from here.');
     let raw = ''; for await (const d of req) { raw += d; if (raw.length > 8000) return page(res, 413, 'Too long.'); }
@@ -175,15 +189,18 @@ function forward(app, req) {
   const h = { ...req.headers, host: `localhost:${app.at.port}` }; const own = `${scheme(req)}://${req.headers.host}`; const there = `http://localhost:${app.at.port}`;
   const jar = (h.cookie || '').split(';').filter((c) => !mine.test(c)).join(';').trim(); if (jar) h.cookie = jar; else delete h.cookie;
   if (isPage(req)) delete h['accept-encoding'];
+  if (req.away) for (const k of Object.keys(h)) if (/^(cf-|cdn-|x-forwarded-)/.test(k)) delete h[k];
   if (h.origin === own) h.origin = there; if (h.referer?.startsWith(own)) h.referer = there + h.referer.slice(own.length);
   return h;
 }
 function back(app, req, headers) {
   const h = { ...headers }; for (const k of ['x-frame-options', 'strict-transport-security', 'clear-site-data', 'public-key-pins']) delete h[k];
-  if (h['set-cookie']) h['set-cookie'] = h['set-cookie'].filter((c) => !mine.test(c));
+  if (h['set-cookie']) h['set-cookie'] = h['set-cookie'].filter((c) => !mine.test(c)).map((c) => c.replace(/;\s*domain=[^;]*/i, ''));
+  // Nobody in between may keep a copy: it would be there for people without a ticket, and for the next app with this name.
+  if (req.away) { if (!/no-store/i.test(h['cache-control'] || '')) h['cache-control'] = 'private, no-cache'; h['cdn-cache-control'] = 'no-store'; }
   if (h.location) h.location = h.location.replace(new RegExp(`^https?://(localhost|127\\.0\\.0\\.1|\\[::1\\]):${app.at.port}(?=/|$)`), '') || '/';
   const csp = String(h['content-security-policy'] || '').split(',').map((p) => p.split(';').filter((d) => !/^\s*frame-ancestors\b/i.test(d)).join(';').trim()).filter(Boolean);
-  h['content-security-policy'] = [...csp, frame(req)]; return h;
+  h['content-security-policy'] = [...csp, frame(app, req)]; return h;
 }
 function wire(app, req, socket, head) {
   socket.on('error', () => {});
@@ -204,7 +221,7 @@ async function file(app, req, res) {
   if (path.split('/').every((p) => !p.startsWith('.')) && !path.includes('\0')) for (const p of tries) {
     const piece = (from, to) => app.on.bytes({ root: app.root, path: p, from, to: Math.min(to, from + SLICE) });
     let part = await piece(first, first + SLICE); if (!part) continue;
-    const { size } = part; const head = { 'Content-Type': TYPES[extname(p).slice(1).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes', 'Content-Security-Policy': frame(req) };
+    const { size } = part; const head = { 'Content-Type': TYPES[extname(p).slice(1).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes', 'Content-Security-Policy': frame(app, req) };
     let from = 0; let to = size - 1; let status = 200;
     if (isPage(req) && !m && size && size <= part.data.length && /^text\/html/.test(head['Content-Type'])) { const all = Buffer.from(tagged(part.data.toString('latin1')), 'latin1'); delete head['Accept-Ranges']; res.writeHead(200, { ...head, 'Content-Length': all.length }); return res.end(all); }
     if (m && (m[1] || m[2]) && size) { from = m[1] ? first : Math.max(0, size - Number(m[2])); to = m[1] && m[2] ? Math.min(size - 1, Number(m[2])) : size - 1; if (from > to) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); } status = 206; head['Content-Range'] = `bytes ${from}-${to}/${size}`; }

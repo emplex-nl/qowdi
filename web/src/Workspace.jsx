@@ -85,6 +85,8 @@ function Here({ port, path, round, onPath, onFault }) {
   return <div ref={box} className="here" role="group" aria-label="App preview" />;
 }
 
+// The Mac and iPhone apps from before previews had a name of their own do not show them.
+const old = (url) => !!window.qowdiApp && Number(window.qowdiBuild || 0) <= 202701011641 && new URL(url).hostname !== location.hostname;
 // The app this session makes. It runs on the computer with Qowdi, and shows here on a port of its own.
 function Running({ thread, busy }) {
   const { id, place } = thread; const device = useDevice(); const mac = place === 'device' && !!device && isHere(device, thread); const [pages, setPages] = useState(0);
@@ -110,7 +112,7 @@ function Running({ thread, busy }) {
       {on && (native || a.url) && <><IconButton icon="reload" label="Reload" onClick={() => visit(path)} /><span className="desk"><IconButton icon="phone" label="Phone width" on={slim} onClick={() => setSlim(!slim)} /></span><IconButton icon="open" label="Open in a new tab" onClick={() => window.open(at(path), '_blank', 'noopener')} /></>}
       {on && !a.page && <IconButton icon="terminal" label="Output" on={log} onClick={() => setLog(!log)} />}{(on || a.state === 'starting') && <IconButton icon="stop" label="Stop the app" onClick={() => attempt(async () => { tried.current = true; await del(`code/${id}/app`); await app.reload(); })} />}</div>
     {on && !busy && !!wrong.length && <div className="fault" role="status"><span className="grow lines">{wrong.length > 1 ? `${wrong.length} errors. ` : ''}{wrong[0].text.split('\n')[0]}</span><Do act={() => fix('The app shows this error. Fix it.', wrong.map((f) => `${f.path ? `${f.path}: ` : ''}${f.text}`).join('\n'))}>Fix</Do></div>}
-    {on && log ? output() : native ? <div className={`stagebox ${slim ? 'slim' : ''}`}><Here port={port} path={goal} round={round} onPath={setPath} onFault={fault} /></div> : on && a.url ? <div className={`stagebox ${slim ? 'slim' : ''}`}><iframe ref={frame} key={`${a.url}${round}`} title="App preview" src={at(goal)} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock" allow="fullscreen; clipboard-write" /></div>
+    {on && log ? output() : native ? <div className={`stagebox ${slim ? 'slim' : ''}`}><Here port={port} path={goal} round={round} onPath={setPath} onFault={fault} /></div> : on && a.url && old(a.url) ? <div className="fill"><Calm icon="download" title="Update the app to see it here" /></div> : on && a.url ? <div className={`stagebox ${slim ? 'slim' : ''}`}><iframe ref={frame} key={`${a.url}${round}`} title="App preview" src={at(goal)} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock" allow="fullscreen; clipboard-write" /></div>
       : a.state === 'starting' ? output() : <div className="fill offapp">
         {a.why && !(on && mac) && <p role={on ? undefined : 'alert'}>{a.why}</p>}{on && mac && !here && <p>Install the new Mac app to see it here</p>}{on && port > 0 && !native && !handheld && <Btn type="button" main href={local('/')} target="_blank" rel="noreferrer">Open localhost:{port}</Btn>}{a.state === 'stopped' && a.why && a.log.trim() && output()}
         {!on && (!a.command && !a.page && !other ? <><Calm icon="screen" title={busy ? 'Your app shows here when it runs' : 'Nothing to run yet'}>{!busy && <Btn type="button" size="small" onClick={() => setOther(true)}>Enter a command</Btn>}</Calm></>

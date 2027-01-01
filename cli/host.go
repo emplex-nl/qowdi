@@ -348,14 +348,14 @@ func installed() string {
 }
 
 func host(a []string) error {
-	if len(a) > 0 && a[0] == "add" {
+	if len(a) > 0 && (a[0] == "add" || a[0] == "preview") {
 		return server(append([]string{"host"}, a...))
 	}
 	if len(a) > 0 && a[0] == "remove" {
 		return unhost()
 	}
 	if len(a) > 0 {
-		return errors.New("Use: qowdi host, qowdi host add <name>, or: qowdi host remove")
+		return errors.New("Use: qowdi host, qowdi host add <name>, qowdi host preview <name>, or: qowdi host remove")
 	}
 	if nodeSums[platform()] == "" {
 		return errors.New("The Qowdi server runs on a Mac or on Linux.")

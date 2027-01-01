@@ -9,6 +9,7 @@ import { keyUser, sessionUser } from './auth.js';
 import { ROOT, allowedHosts, built, config, outside } from './config.js';
 import { WEB } from './updates.js';
 import { api, open } from './api.js';
+import { isFront, serveFront, wireFront } from './apps.js';
 import { accept } from './devices.js';
 import { fail } from './fail.js';
 import { platform } from './platform.js';
@@ -64,6 +65,7 @@ async function demo(c) {
 }
 const originHost = (o) => { try { return new URL(o).host; } catch { return ''; } };
 async function handle(req, res) {
+  if (isFront(req)) return serveFront(req, res);
   for (const [k, v] of Object.entries(SAFE)) res.setHeader(k, v);
   let url; try { url = new URL(req.url, 'http://x'); } catch { return res.writeHead(400).end(); }
   const isV1 = url.pathname.startsWith('/v1/');
@@ -81,7 +83,7 @@ async function handle(req, res) {
     const host = hostOf(req); if (c.out) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     if (!allowedHosts().has(host)) fail(421, `This server does not answer to "${host.slice(0, 80)}". Add it with: qowdi host add ${host.replace(/[^\w.-]/g, '').slice(0, 80)}`);
     // Our pages may show a preview: an app on another port of this same host.
-    if (/^[\w.-]+$/.test(host)) res.setHeader('Content-Security-Policy', `${SAFE['Content-Security-Policy']}; frame-src 'self' ${c.secure ? 'https' : 'http'}://${host}:*`);
+    if (/^[\w.-]+$/.test(host)) res.setHeader('Content-Security-Policy', `${SAFE['Content-Security-Policy']}; frame-src 'self' ${c.secure ? 'https' : 'http'}://${host}:*${c.out ? config.previewHosts.map((h) => ` https://${h}`).join('') : ''}`);
     if (config.demoHost && host === config.demoHost.toLowerCase()) return await demo(c);
     const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1];
     if (isV1) {
@@ -114,6 +116,7 @@ async function handle(req, res) {
 }
 // The line from a computer that lends its folders. Only our own apps send that header; a web page cannot.
 function upgrade(req, socket, head) {
+  if (isFront(req)) return wireFront(req, socket, head);
   socket.on('error', () => {}); const no = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
   if (!allowedHosts().has(hostOf(req)) || hostOf(req) === config.demoHost?.toLowerCase() || req.headers['x-qowdi'] !== '1' || (req.headers.origin && originHost(req.headers.origin) !== req.headers.host)) return no('403 Forbidden');
   const user = sessionUser(/^Bearer (\S+)$/.exec(req.headers.authorization || '')?.[1] || cookie(req)); if (!user) return no('401 Unauthorized');

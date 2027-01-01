@@ -46,6 +46,7 @@ On the computer that runs your server:
   qowdi password             set a new password
   qowdi host remove          take it away again, your data stays
   qowdi host add <name>      also answer to this name, such as a Tailscale name
+  qowdi host preview <name>  show the apps you make at this name when you are away from home
   qowdi alias <email>        a second email for the same account`
 
 var inTTY, outTTY = term.IsTerminal(int(os.Stdin.Fd())), term.IsTerminal(int(os.Stdout.Fd()))

@@ -60,8 +60,8 @@ extension Page: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         guard let url = a.request.url else { return .cancel }
         if a.shouldPerformDownload { return mine(url) || url.scheme == "blob" ? .download : .cancel }
         if address?.isSame(url) == true || ["about", "blob"].contains(url.scheme) { return .allow }
-        // An app you made runs on the same computer on a port of its own, and shows inside the page. What it embeds is its own business.
-        if a.targetFrame?.isMainFrame == false { return mine(url) || (url.scheme == "https" && !a.sourceFrame.isMainFrame) ? .allow : .cancel }
+        // An app you made shows inside the page, on a port or a name of its own. The page itself says which, and what the app embeds is its own business.
+        if a.targetFrame?.isMainFrame == false { return mine(url) || url.scheme == "https" ? .allow : .cancel }
         // Signing in to a connected app happens here, because the answer has to come back here. Every link opens in the browser.
         if a.navigationType == .other, a.targetFrame != nil, url.scheme == "https" { return .allow }
         if a.navigationType != .linkActivated, a.targetFrame != nil, url.scheme == "https", address?.isSame(w.url) != true { return .allow }
