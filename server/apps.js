@@ -105,7 +105,8 @@ export async function view(t, on, { secure, host } = {}) {
   if (t.place === 'device') { out.root = app.root || ''; out.port = app.at?.port || 0; }
   const name = host.replace(/:\d+$/, '').toLowerCase();
   if (outside().includes(name)) {
-    if (!config.previewHosts.length) return { ...out, why: 'To see apps away from home, give them an address: qowdi host preview <name>' };
+    // Without a domain for apps there is still the address of this computer, which works on the same network.
+    if (!names().length) { const at = door().links[0]?.url; if (!at) return { ...out, why: 'Access from other devices is off.' }; return { ...out, near: `https://${new URL(at).hostname}:${(await entry(app, 'https')).address().port}/__qowdi/${app.key}` }; }
     if (!front(app)) return { ...out, why: 'Too many apps are open. Stop another one first.' };
     app.home = name; return { ...out, url: `https://${app.host}/__qowdi/${app.key}` };
   }
@@ -115,8 +116,10 @@ export async function view(t, on, { secure, host } = {}) {
 
 // From the internet an app has a name of its own instead of a port. It is never the name of Qowdi, and the gate in front is the same.
 const names = () => config.previewHosts.map((h) => h.toLowerCase()); const nameOf = (req) => (req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
-export const isFront = (req) => names().includes(nameOf(req));
+const wild = () => names().find((h) => h.startsWith('*.'))?.slice(1);
+export const isFront = (req) => { const n = nameOf(req); const w = wild(); return !outside().includes(n) && (names().includes(n) || (!!w && n.endsWith(w) && /^[a-z0-9-]+$/.test(n.slice(0, -w.length)))); };
 function front(app) {
+  const w = wild(); if (w) return app.host = createHash('sha256').update(app.id).digest('hex').slice(0, 12) + w; // the same for as long as the session exists
   const all = names(); if (all.includes(app.host)) return app.host; const taken = new Set([...apps.values()].map((a) => a.host)); const from = createHash('sha256').update(app.id).digest()[0];
   return app.host = all.map((_, i) => all[(from + i) % all.length]).find((h) => !taken.has(h));
 }

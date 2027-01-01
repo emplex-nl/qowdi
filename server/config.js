@@ -17,7 +17,7 @@ export const DEFAULTS = {
   lanPort: 4748,
   previewPort: 4750,        // apps you make open on this port and the forty after it
   publicHosts: [],          // extra host names this server answers to, such as a Tailscale name
-  previewHosts: [],         // names where only apps you make are shown, for when you are not at home. Each app gets one for itself
+  previewHosts: [],         // where apps you make are shown when you are not at home: '*.qowdi.example.com' gives each session a name of its own, or list a few fixed names
   site: false,              // visitors from the internet see the page about Qowdi at /, and sign in at /sign-in
   demoHost: '',             // a name where only the demo is shown: made-up data, no model
   engine: 'openrouter',     // 'local' or 'openrouter'
