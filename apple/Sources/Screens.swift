@@ -12,7 +12,11 @@ struct Root: View {
                     .overlay { if let t = page.trouble { Away(text: t, change: { changing = true }).background(.background) } }
             } else { Connect() }
         }
-        .onOpenURL { if let a = Address(link: $0) { server.asked = a; changing = server.address != nil } }
+        .onOpenURL {
+            // qowdi://open/code/… shows that session, from a link in the browser
+            if $0.scheme == "qowdi", $0.host() == "open" { if $0.path().wholeMatch(of: /\/(code|chat)\/[\w-]+/) != nil { Page.shared.go($0.path()) }; return }
+            if let a = Address(link: $0) { server.asked = a; changing = server.address != nil }
+        }
         .sheet(isPresented: $changing) { Connect(done: { changing = false }).frame(minWidth: 340, minHeight: 420) }
         #if os(iOS)
         .sheet(isPresented: Binding(get: { page.saved != nil }, set: { if !$0 { page.saved = nil } })) { if let u = page.saved { Share(url: u).presentationDetents([.medium, .large]) } }

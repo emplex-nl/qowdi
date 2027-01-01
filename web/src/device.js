@@ -9,3 +9,5 @@ const ask = async (m) => { try { return await app.postMessage(m); } catch (e) { 
 // Asks for a folder. Gives its path, or nothing when you changed your mind.
 export const openFolder = () => ask({ do: 'open' });
 export const closeFolder = (path) => ask({ do: 'close', path });
+// Goes on with a session of this Mac. True when its folder is open; the app asks once for a folder that is new to it.
+export const resume = async (path) => { try { return await ask({ do: 'resume', path }); } catch (e) { if (!/Not allowed/.test(e.message)) throw e; return !!await openFolder(); } }; // an app from before this could only open a folder by hand

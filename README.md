@@ -51,7 +51,7 @@ It puts one program in `~/.local/bin`, checks the download and starts it. You th
 
 | Your computer | Use | What you download |
 | --- | --- | --- |
-| Mac with an M chip, 24 GB memory or more | Local models | about 24 GB |
+| Mac with an M chip, 24 GB memory or more | Local models | about 31 GB |
 | Mac with an M chip, 16 GB memory | Smaller local models | about 13 GB |
 | Anything else | OpenRouter | nothing |
 
@@ -151,7 +151,7 @@ How it is protected, and what the limits are, is in [SECURITY.md](SECURITY.md).
 | Job | Local | OpenRouter |
 | --- | --- | --- |
 | Chat, code and seeing pictures | Gemma 4 26B or Gemma 4 E4B | Qwen4 35B A3B |
-| Pictures | FLUX.2 klein 4B | FLUX.3 klein |
+| Pictures | ERNIE Image Turbo, or FLUX.2 klein 4B on smaller computers and for changes | FLUX.3 klein |
 | Speaking | OmniVoice | Voxtral Mini TTS |
 | Listening | Cohere Transcribe 2 nano | Voxtral Mini Transcribe |
 

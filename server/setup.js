@@ -24,11 +24,12 @@ export const PACKS = {
   transcribe: { kind: 'transcribe', name: 'Cohere Transcribe 2 nano', repo: 'ggml-org/cohere-transcribe-2.0-nano-GGUF', model: 'cohere-transcribe-2.0-nano-Q8_0.gguf', mmproj: 'mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf', gb: 0.6, set: {} },
   embedding: { kind: 'embedding', name: 'EmbeddingGemma 2', repo: 'ggml-org/embeddinggemma-2-GGUF', model: 'embeddinggemma-2-Q8_0.gguf', gb: 0.4, set: { size: 768, context: 8192, query: 'task: search result | query: ', document: 'title: none | text: ' } },
   image: { kind: 'image', name: 'FLUX.2 klein 4B', repo: 'mflux-community/flux2-klein-4b-mflux-q4', gb: 4.5, set: { steps: 4 } },
+  pictures: { kind: 'image', name: 'ERNIE Image Turbo', repo: 'mflux-community/ernie-image-turbo-mflux-q4', gb: 11.1, set: { steps: 8, command: 'mflux-generate-ernie-image-turbo', args: ['--base-model', 'ernie-image-turbo'] }, edit: { name: 'FLUX.2 klein 4B', repo: 'mflux-community/flux2-klein-4b-mflux-q4', set: { steps: 4 } } },
 };
 export function suggest() {
   const chat = memoryGB >= 23 ? 'large' : memoryGB >= 12 ? 'small' : null;
   if (!chat || !offers('llama-server')) return [];
-  return [chat, 'speech', 'transcribe', 'embedding', ...(process.platform === 'darwin' && process.arch === 'arm64' ? ['image'] : [])];
+  return [chat, 'speech', 'transcribe', 'embedding', ...(process.platform === 'darwin' && process.arch === 'arm64' ? [memoryGB >= 23 ? 'pictures' : 'image'] : [])];
 }
 async function files(pack) {
   const r = await fetch(`${HF}/api/models/${pack.repo}/tree/main?recursive=true`, { signal: AbortSignal.timeout(30_000) });
@@ -69,7 +70,7 @@ async function tools(pack, signal) {
   if (!existsSync(python)) await run(uv, ['venv', '-q', '--python', '3.12', home], { signal });
   await run(uv, ['pip', 'install', '-q', '--python', python, ...pack.python], { signal }); return python;
 }
-const jobsOf = async (names) => { const jobs = []; for (const name of names) { const pack = PACKS[name]; for (const file of await files(pack)) { const folder = dir('models', pack.repo.split('/')[1], ...file.path.split('/').slice(0, -1)); jobs.push({ pack, file, to: join(folder, file.path.split('/').at(-1)) }); } } return jobs; };
+const jobsOf = async (names) => { const jobs = []; for (const pack of names.flatMap((n) => [PACKS[n], PACKS[n].edit].filter(Boolean))) { for (const file of await files(pack)) { const folder = dir('models', pack.repo.split('/')[1], ...file.path.split('/').slice(0, -1)); jobs.push({ pack, file, to: join(folder, file.path.split('/').at(-1)) }); } } return jobs; };
 async function room(jobs) {
   const left = jobs.reduce((n, j) => n + (existsSync(j.to) ? 0 : j.file.size - (existsSync(`${j.to}.part`) ? statSync(`${j.to}.part`).size : 0)), 0) / GB; const free = await freeGB();
   if (left > 0 && free - left < config.keepFreeGB) throw new Error(`This needs ${left.toFixed(1)} GB and would leave ${Math.max(0, free - left).toFixed(0)} GB free. Qowdi keeps ${config.keepFreeGB} GB free. Free up space, or choose a smaller set.`);
@@ -80,7 +81,7 @@ export async function install(names, say = console.log, progress = () => {}, sig
   for (const j of jobs) await download(j.pack.repo, j.file, j.to, (n) => { done += n; progress(done / total, j.pack.name); }, signal);
   for (const name of names) {
     const p = PACKS[name]; const python = p.python && await tools(p, signal); if (!p.python) await need(p.kind === 'image' ? 'mflux' : 'llama-server', signal); const base = join(HOME, 'models', p.repo.split('/')[1]);
-    saveConfig({ local: { [p.kind]: { name: p.name, ...p.set, model: p.model ? join(base, p.model) : base, ...(python && { python }), ...(p.mmproj && { mmproj: join(base, p.mmproj) }) } } });
+    saveConfig({ local: { [p.kind]: { name: p.name, ...p.set, model: p.model ? join(base, p.model) : base, ...(python && { python }), ...(p.mmproj && { mmproj: join(base, p.mmproj) }), ...(p.edit && { edit: { name: p.edit.name, ...p.edit.set, model: join(HOME, 'models', p.edit.repo.split('/')[1]) } }) } } });
     say(`${p.name} is ready.`);
   }
 }

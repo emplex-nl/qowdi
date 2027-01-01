@@ -14,6 +14,7 @@ import WebKit
     @ObservationIgnored private var account = ""
     @ObservationIgnored private var line: Line?
     @ObservationIgnored private var nudge: Task<Void, Never>?
+    @ObservationIgnored private var asking = false
     @ObservationIgnored private var awake: (any NSObjectProtocol)?
 
     override private init() {
@@ -65,6 +66,21 @@ import WebKit
         let path = try Self.project(url.path); guard mine == account else { return nil }
         folders = [path] + folders.filter { $0 != path }; try await keep(); return path
     }
+    /// You opened a session here that was made on this Mac. The first time you say yes to its folder; after that it just goes on.
+    private func resume(_ path: String) async throws -> Bool {
+        for _ in 0..<80 where account.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        guard !account.isEmpty else { throw Oops("Qowdi is still connecting. Try again in a moment.") }
+        let real = try Self.project(path); guard real == path else { throw Oops("That folder moved. Open it again.") }
+        if !folders.contains(where: { real == $0 || real.hasPrefix("\($0)/") }) {
+            guard !asking else { return false }; asking = true; defer { asking = false }
+            let a = NSAlert(); a.messageText = "Work in “\((real as NSString).lastPathComponent)” on this Mac?"; a.informativeText = "Your agent can use the files and terminal in \((real as NSString).abbreviatingWithTildeInPath)."
+            a.addButton(withTitle: "Open"); a.addButton(withTitle: "Cancel"); NSApp.activate()
+            let mine = account; let yes = if let w = Page.shared.web.window { await a.beginSheetModal(for: w) } else { a.runModal() }
+            guard yes == .alertFirstButtonReturn, mine == account else { return false }
+            folders = [real] + folders
+        }
+        try await keep(); return true
+    }
     private func close(_ path: String) async throws { folders.removeAll { $0 == path }; try await keep() }
     private func keep() async throws {
         UserDefaults.standard.set(folders, forKey: key); tell()
@@ -85,6 +101,7 @@ extension Device: WKScriptMessageHandlerWithReply, WKHTTPCookieStoreObserver {
             switch b["do"] as? String {
             case "hello": return (view, nil)
             case "open": return (try await open() ?? NSNull(), nil)
+            case "resume": return (try await resume(b["path"] as? String ?? ""), nil)
             case "close": try await close(b["path"] as? String ?? ""); return (NSNull(), nil)
             case "update": try await Update.run(); return (NSNull(), nil)
             default: return (nil, "Not allowed.")

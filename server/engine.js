@@ -132,9 +132,10 @@ export function plainPng(b) {
   return Buffer.concat(keep);
 }
 export async function localImage({ prompt, width = 1024, height = 1024, steps, references = [], signal }) {
-  const m = config.local.image;
+  // Changing a picture can need another model than making one.
+  const all = config.local.image; const m = references.length && all?.edit ? all.edit : all;
   if (!m?.model) throw Object.assign(new Error('No local image model is set up. Choose one in Settings, Models.'), { status: 503 });
-  const bin = which(references.length ? m.editCommand || 'mflux-generate-flux2-edit' : m.command || 'mflux-generate-flux2');
+  const bin = which(m.command || (references.length ? 'mflux-generate-flux2-edit' : 'mflux-generate-flux2'));
   if (!bin) throw Object.assign(new Error('The local image tool is not installed: uv tool install mflux'), { status: 503 });
   await until(() => !drawing && (!swaps() || chats === 0), signal);
   drawing = true;
