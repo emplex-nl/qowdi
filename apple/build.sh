@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")"; build=$(date +%Y%m%d%H%M)
 xcodegen -q
-xcodebuild -quiet -project Qowdi.xcodeproj -scheme QowdiMac -destination 'generic/platform=macOS' -configuration Release -derivedDataPath build/mac build CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO CURRENT_PROJECT_VERSION="$build"
+xcodebuild -quiet -project Qowdi.xcodeproj -scheme QowdiMac -destination 'generic/platform=macOS' -configuration Release -derivedDataPath build/mac build CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO CURRENT_PROJECT_VERSION="$build" DEPLOYMENT_POSTPROCESSING=YES STRIP_INSTALLED_PRODUCT=YES STRIP_STYLE=debugging
 codesign --verify --deep --strict build/mac/Build/Products/Release/Qowdi.app
 ditto -ck --keepParent build/mac/Build/Products/Release/Qowdi.app build/Qowdi.zip.new
 mv build/Qowdi.zip.new build/Qowdi.zip; printf '{"build":%s}\n' "$build" > build/Qowdi.json
