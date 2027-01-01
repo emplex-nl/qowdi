@@ -76,7 +76,7 @@ function Here({ port, path, round, onPath, onFault }) {
     const step = () => {
       raf = requestAnimationFrame(step); const r = el.getBoundingClientRect(); if (r.width < 20 || r.height < 20) { if (was) { was = ''; look({ hide: true }).catch(() => {}); } return; }
       if (n++ % 6 === 0) { const c = covered(r); if (c !== away) { away = c; was = ''; if (c) picture().then((p) => { if (!away) return; if (p) el.style.backgroundImage = `url(${p})`; return look({ hide: true }); }).catch(() => {}); } }
-      if (away) return; const at = { port, x: r.left, y: r.top, w: r.width, h: r.height, radius: innerWidth > 820 && !el.closest('.slim') ? 15 : 0 }; const now = JSON.stringify(at); if (now === was && !load) return;
+      if (away) return; const at = { port, page: innerHeight, x: r.left, y: r.top, w: r.width, h: r.height, radius: innerWidth > 820 && !el.closest('.slim') ? 15 : 0 }; const now = JSON.stringify(at); if (now === was && !load) return;
       was = now; look(load ? { ...at, load: true, path } : at).then(() => { if (!away) el.style.backgroundImage = ''; }).catch(() => {}); load = false;
     };
     step(); return () => cancelAnimationFrame(raf);

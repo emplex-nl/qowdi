@@ -9,13 +9,15 @@ final class Look: NSObject {
     private var view: WKWebView?; private var port = 0; private var path = "/"; private var tries = 0; private var bad = ""; private var watch: NSKeyValueObservation?
     private static let store = UUID(uuidString: "6E0C6F0B-5D0B-4C1F-9B52-0E2A6E6D8F11")!
     private static let home: Set = ["localhost", "127.0.0.1", "[::1]", "::1"]
-    private static let teller = "(()=>{const seen=new Set(),bad=(t)=>{t=String(t).slice(0,600);if(seen.size>9||seen.has(t))return;seen.add(t);webkit.messageHandlers.look.postMessage({text:t,path:location.pathname})};const str=(x)=>x&&x.stack||(typeof x==='object'?(()=>{try{return JSON.stringify(x)}catch{return String(x)}})():String(x));addEventListener('error',(e)=>{const n=e.target;if(n&&n!==window&&n.tagName){const u=n.src||n.href;if(u)bad('Could not load '+u)}else bad(e.message+(e.filename?' ('+e.filename+':'+e.lineno+':'+e.colno+')':''))},true);addEventListener('unhandledrejection',(e)=>bad('Unhandled rejection: '+str(e.reason)));const ce=console.error;console.error=function(...a){bad(a.map(str).join(' '));return ce.apply(this,a)}})()"
+    private static let teller = "(()=>{const seen=new Set(),bad=(t)=>{t=String(t).slice(0,600);if(seen.size>9||seen.has(t))return;seen.add(t);webkit.messageHandlers.look.postMessage({text:t,path:location.pathname})};const str=(x)=>{if(!x||typeof x!=='object')return String(x);if(x.message){const m=(x.name||'Error')+': '+x.message,s=String(x.stack||'');return s.includes(x.message)?s:s?m+' at '+s:m}let j='{}';try{j=JSON.stringify(x)||j}catch{}return j==='{}'?String(x):j};addEventListener('error',(e)=>{const n=e.target;if(n&&n!==window&&n.tagName){const u=n.src||n.href;if(u)bad('Could not load '+u)}else bad(e.message+(e.filename?' ('+e.filename+':'+e.lineno+':'+e.colno+')':''))},true);addEventListener('unhandledrejection',(e)=>bad('Unhandled rejection: '+str(e.reason)));const ce=console.error;console.error=function(...a){bad(a.map(str).join(' '));return ce.apply(this,a)}})()"
 
     /// Where it goes on the page, and with `load` also what to open.
     func show(_ b: [String: Any]) throws {
         func n(_ k: String) -> Double { (b[k] as? NSNumber)?.doubleValue ?? 0 }
         let web = Page.shared.web; let p = Int(n("port")); guard (1...65535).contains(p), !ours(p) else { throw Oops("That is not the address of an app.") }
-        let v = view ?? make(); let h = n("h"); v.frame = NSRect(x: n("x"), y: web.isFlipped ? n("y") : web.bounds.height - n("y") - h, width: n("w"), height: h)
+        let v = view ?? make(); let h = n("h")
+        // The web view also lies under the title bar, where the page does not come.
+        let y = n("y") + (b["page"] == nil ? 0 : max(0, web.bounds.height - n("page"))); v.frame = NSRect(x: n("x"), y: web.isFlipped ? y : web.bounds.height - y - h, width: n("w"), height: h)
         v.layer?.cornerRadius = n("radius"); v.layer?.maskedCorners = v.isFlipped ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner] : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         if v.superview !== web { web.addSubview(v) }; v.isHidden = false
         if b["load"] != nil || p != port { port = p; path = b["path"] as? String ?? "/"; tries = 0; load() }
