@@ -1,0 +1,63 @@
+diff --git a/app.js b/app.js
+index d7f37ee..09a66a8 100644
+--- a/app.js
++++ b/app.js
+@@ -2,7 +2,8 @@ import { recipe, stepAt, TOTAL } from './recipe.js';
+ 
+ const el = (id) => document.getElementById(id);
+ const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+-const plan = recipe(2);
++let cups = Number(localStorage.cups) || 2;
++let plan = recipe(cups);
+ let started = 0;
+ let timer;
+ 
+@@ -12,6 +13,7 @@ function draw() {
+   const s = second();
+   const at = stepAt(plan, s);
+   const { name, grams } = plan[at];
++  el('cups').textContent = cups === 1 ? '1 cup' : `${cups} cups`;
+   el('step').textContent = s === TOTAL ? 'Enjoy' : name;
+   el('clock').textContent = clock(s);
+   el('pour').textContent = s === TOTAL ? 'Your coffee is ready' : grams ? `Pour ${grams} g` : 'Nothing to pour';
+@@ -33,4 +35,10 @@ el('go').onclick = () => {
+   if (started) timer = setInterval(draw, 250);
+   draw();
+ };
++for (const b of document.querySelectorAll('[data-step]')) b.onclick = () => {
++  cups = Math.max(1, Math.min(4, cups + Number(b.dataset.step)));
++  localStorage.cups = cups;
++  plan = recipe(cups);
++  draw();
++};
+ draw();
+diff --git a/index.html b/index.html
+index a34a3a5..a69ea58 100644
+--- a/index.html
++++ b/index.html
+@@ -10,6 +10,11 @@
+   <main>
+     <header>
+       <h1>Pour-over</h1>
++      <div class="cups" role="group" aria-label="Cups">
++        <button type="button" data-step="-1" aria-label="One cup less">−</button>
++        <output id="cups">2 cups</output>
++        <button type="button" data-step="1" aria-label="One cup more">+</button>
++      </div>
+     </header>
+     <section class="now">
+       <p id="step">Bloom</p>
+diff --git a/style.css b/style.css
+index 33fb4d5..9898ffd 100644
+--- a/style.css
++++ b/style.css
+@@ -5,6 +5,9 @@ body { background: var(--paper); color: var(--ink); font: 17px/1.5 system-ui, sa
+ main { min-height: 100dvh; max-width: 30rem; margin: auto; padding: 24px; display: grid; grid-template-rows: auto 1fr auto auto; gap: 20px; }
+ header { display: flex; align-items: center; justify-content: space-between; }
+ h1 { font-size: 1.1rem; }
++.cups { display: flex; align-items: center; gap: 6px; }
++.cups button { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: inherit; font-size: 1.4rem; }
++output { min-width: 4.2rem; text-align: center; }
+ .now { align-self: center; text-align: center; }
+ #step { font-size: 1.3rem; font-weight: 600; }
+ #clock { font-size: clamp(5rem, 24vw, 8rem); font-weight: 600; line-height: 1.1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }

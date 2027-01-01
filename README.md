@@ -1,0 +1,175 @@
+# Qowdi
+
+**The agent that stays at home.** AI companions, a coding agent and an API platform, all running on your own computer.
+
+You chat with it, call it, let it browse, have it make pictures, give it work for later, and let it code in your projects. It runs on free models on your own machine. If your computer is too small for that, one switch makes it use [OpenRouter](https://openrouter.ai) instead.
+
+[Website](https://qowdi.emplex.nl) · [Try the demo](https://qowdi-demo.emplex.nl), with made-up data and no model behind it
+
+![A chat with Robin](docs/images/chat.png)
+
+## What it does
+
+- **Companions.** Make agents with a name, a face, a voice and a job. They remember what matters, and you can read and delete every memory.
+- **Voice.** Call an agent and interrupt it when you like, or let it read an answer aloud.
+- **A browser you can watch.** Agents look things up in their own browser. You can take over, for example to sign in. On a Mac they read in [Lightpanda](https://github.com/lightpanda-io/browser), a small browser that needs far less memory, and switch to Chromium when a page needs more.
+- **Pictures.** Make them, or change one you already have.
+- **Work in the background.** Mention a parcel or a price and it keeps an eye on it. Goals, reminders and daily plans too, with a notification when something needs you.
+- **Code on your Mac.** Point an agent at a project folder. It works right there, with your own shell and tools, and shows each change before it makes it.
+![Coding with a change to approve](docs/images/code.png)
+
+- **Code in the cloud.** Name a GitHub repository. The agent works on its own copy in a sandbox and ends in a pull request.
+- **A vault for each agent.** Logins, cards and keys it can use without ever seeing them. Each one works on its own site only, and paying always asks you first.
+- **Mailboxes.** Give an agent a mailbox: Gmail, iCloud, Zoho, Fastmail, Yahoo, any IMAP server, an MCP server, or an address on your own domain. It starts when mail comes in, tells you what matters and writes back when you allow it.
+- **Automations.** Coding tasks that start by themselves: at set times, on a push, a pull request, an issue, failed checks or a release.
+- **One list of sessions.** Start on the phone, go on in the terminal. Every session shows where it runs and where it was started.
+- **Projects.** Chats, files and instructions that belong together.
+- **Deep research.** Several searches, the sources read in full, and an answer with links.
+- **Pages.** Ask for a small app or web page and try it next to the chat.
+- **MCP.** Connect any MCP server, the common standard for connecting AI to other apps.
+- **An API platform.** Keys, usage, a playground and docs. It speaks the OpenAI format, so existing tools work with it.
+- **Everywhere.** In the browser, on your phone, as a Mac app and in the terminal.
+
+Agents ask before they click, type, change files or run something. You decide per agent how much freedom it gets, and *Settings, Log* shows everything afterwards.
+
+## Install
+
+On a Mac or on Linux, paste this in a terminal:
+
+```sh
+curl -fsSL https://qowdi.emplex.nl/install.sh | sh
+```
+
+It puts one program in `~/.local/bin`, checks the download and starts it. You then choose:
+
+- **Host it here.** The server installs itself, starts by itself and opens in your browser. The rest happens there, step by step: your account, the models, your phone.
+- **Sign in to a server** you already have.
+
+`qowdi host` does the first one directly. `qowdi host remove` takes the server away again and leaves your data. New versions install themselves, and a restart starts using them.
+
+### Which models fit your computer?
+
+| Your computer | Use | What you download |
+| --- | --- | --- |
+| Mac with an M chip, 24 GB memory or more | Local models | about 24 GB |
+| Mac with an M chip, 16 GB memory | Smaller local models | about 13 GB |
+| Anything else | OpenRouter | nothing |
+
+Setup looks at your computer and suggests one. You can switch at any time in Settings. Qowdi always leaves 20 GB of your disk free, and you can change that number.
+
+With [OpenRouter](https://openrouter.ai) your messages go to the company that runs the model, and you pay that company for what you use. Give the key a spending limit. With local models your messages stay on your computer, apart from what an agent looks up on the web.
+
+**Tested on:** Apple Silicon Macs, every day. The Linux version is built and its programs are checked, but nobody has run a server on Linux day to day yet. Local pictures and the sandbox for cloud sessions exist on the Mac only. There is no Windows version.
+
+## On your phone
+
+Open **Settings, Devices** and let your phone in. Then pick one:
+
+- **Quickest:** open the address shown there on your phone. It warns you once, because your computer made its own certificate. Compare the fingerprint before you accept.
+- **Best, also away from home:** install [Tailscale](https://tailscale.com) on both devices and run `tailscale serve --bg 4747`, then `qowdi host add your-computer.your-tailnet.ts.net`. Open that address on the phone and choose *Add to Home Screen*. Now it looks like an app and can send notifications.
+- **The iPhone app:** it is in this repository and not in the App Store yet. [apple/README.md](apple/README.md) shows how to put it on your own phone with Xcode.
+
+<img src="docs/images/phone.png" alt="Qowdi on a phone" width="300">
+
+## In the terminal
+
+Start `qowdi` in a project folder and you get the coding agent. Anywhere else you get a chat.
+
+```sh
+qowdi "Fix the failing test"                # start with a task
+qowdi code --cloud owner/repo "Add a test"  # in a sandbox on your server, ends in a pull request
+qowdi -c                                    # go on with the last conversation
+qowdi -p "Name three rivers"                # answer once, for scripts
+qowdi settings                              # models, MCP, memory, agents, keys and the rest
+qowdi sessions                              # every session, from any device
+qowdi remote ~/Projects/shop                # code in this folder from your phone
+```
+
+Type `/` inside for every command, and `@` to name a file.
+
+Cloud sessions run on the computer that runs Qowdi, in a copy of the repository that is fenced off from your own files. To open pull requests, add a fine-grained GitHub token under **Settings, GitHub**, with write access to Contents and Pull requests. The agent never sees the token.
+
+## With Claude or Codex
+
+Do you have Claude Code or Codex on your server, or on a computer that runs Qowdi? Then they can answer your chats and code sessions. Choose one under **Settings, Models**, with the model and how long it thinks. In the terminal it is `qowdi engine claude opus`. They use the account you signed in with there. Your agents, calls and automations keep using your own models.
+
+## In your editor
+
+Qowdi speaks the [Agent Client Protocol](https://agentclientprotocol.com). In Zed, add this to `settings.json`:
+
+```json
+{ "agent_servers": { "Qowdi": { "type": "custom", "command": "qowdi", "args": ["acp"], "env": {} } } }
+```
+
+In JetBrains, put the same thing without `type` in `~/.jetbrains/acp.json`. If the editor cannot find `qowdi`, write the full path, which `which qowdi` shows.
+
+## Use it as an API
+
+Open **API** under the three dots, make a key, and point any OpenAI SDK at your own address:
+
+```js
+import OpenAI from 'openai';
+const client = new OpenAI({ baseURL: 'http://localhost:4747/v1', apiKey: process.env.QOWDI_KEY });
+const answer = await client.responses.create({ model: 'qowdi', input: 'Hello' });
+console.log(answer.output_text);
+```
+
+| | Endpoints under `/v1` |
+|---|---|
+| Text | `responses`, `conversations`, `chat/completions`, `completions` |
+| Images | `images/generations`, `images/edits`, `images/variations` |
+| Audio | `audio/speech`, `audio/transcriptions`, `audio/translations` |
+| Search | `embeddings`, `vector_stores` |
+| Files and jobs | `files`, `uploads`, `batches` |
+| More | `moderations`, `models` |
+
+Responses can use web search, file search, image generation, MCP servers and your own functions. Examples in Python, JavaScript and cURL are under **API, Docs**. Each key can have a limit on requests a minute and tokens a day.
+
+Good to know:
+
+- A model name Qowdi does not know, such as `gpt-5`, runs on your own model.
+- File search needs a small extra model. Settings, Models installs it.
+- Moderation is the chat model's opinion, not a dedicated filter.
+- Images and chat share the memory, so they take turns.
+- Settings, Models, Memory decides how much the chat model may hold on to: always ready, free after ten minutes, or about a third of the memory at half the speed.
+- Not available: realtime, fine-tuning, video, code interpreter and containers, computer use, evals, assistants, the admin API, WebP output, token numbers as input, and times per word. These answer with a clear error.
+
+## What does it cost?
+
+The software is free. The computer is the investment. In December 2026 Apple sells the Mac mini M6 from $899 (€1,069) with 16 GB of memory, and for $1,299 (€1,509) with 24 GB and 512 GB of storage. Claude costs $20 a month for Pro, $100 for Max and $200 for Ultra.
+
+Be fair to yourself in that comparison: the biggest models in a paid plan are smarter than what fits in a Mac mini. What you get here is privacy, no message limits, and something that is yours.
+
+## Your data
+
+Everything lives in `~/.qowdi`: chats, files, models and settings. Copy that folder and you have a backup. Delete it and everything is gone. There is no tracking and no account with us.
+
+How it is protected, and what the limits are, is in [SECURITY.md](SECURITY.md).
+
+## Models
+
+| Job | Local | OpenRouter |
+| --- | --- | --- |
+| Chat, code and seeing pictures | Gemma 4 26B or Gemma 4 E4B | Qwen4 35B A3B |
+| Pictures | FLUX.2 klein 4B | FLUX.3 klein |
+| Speaking | OmniVoice | Voxtral Mini TTS |
+| Listening | Cohere Transcribe 2 nano | Voxtral Mini Transcribe |
+
+Any chat model in GGUF format works: change `local.chat` in `~/.qowdi/config.json`. OpenRouter models can be changed in Settings. Each model has its own licence, so check it before you use one for business.
+
+## Work on it
+
+You need [Node.js](https://nodejs.org) 22.13 or newer, [Go](https://go.dev) 1.27 or newer and [Git](https://git-scm.com).
+
+```sh
+npm install
+npm run build    # the web app and the terminal app
+npm start        # the server, on http://localhost:4747
+npm run dev      # the web app with live reload, next to it
+npm run check    # tests, build and a scan for secrets
+npm run release  # everything a release needs, in build/release
+```
+
+[docs/how-it-works.md](docs/how-it-works.md) explains the parts. MIT licence.
+
+Made by [Emplex](https://emplex.nl). Not connected to Meta, OpenAI, Anthropic, Apple or OpenRouter.

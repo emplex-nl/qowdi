@@ -1,0 +1,16 @@
+import { ArrowUp } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ago, attempt, del, file, post, upload, useLoad } from './lib.js';
+import { Area, Btn, Choose, Do, IconButton, Loaded, Nothing, Page, Sheet } from './ui.jsx';
+
+export function Pictures() {
+  const files = useLoad('files', ['threads']); const [open, setOpen] = useState(null); const [edit, setEdit] = useState(null); const [prompt, setPrompt] = useState(''); const [shape, setShape] = useState('square'); const [busy, setBusy] = useState(''); const pick = useRef(); const form = useRef();
+  const send = async (e) => { e.preventDefault(); if (!prompt.trim() || busy) return; const was = prompt; setBusy(was); setPrompt(''); await attempt(async () => { try { await post('images', { prompt: was, shape, edit: edit?.id }); setEdit(null); await files.reload(); } catch (x) { setPrompt(was); throw x; } }); setBusy(''); };
+  return <Page title="Pictures" wide><form ref={form} className="composer flat" onSubmit={send}><div className="box">
+    {edit && <ul className="chips plain"><li><img src={file(edit.id)} alt="" /><span>Editing</span><IconButton icon="close" size="small" label="Stop editing" onClick={() => setEdit(null)} /></li></ul>}
+    <Area variant="borderless" rows={1} maxLength={2000} aria-label={edit ? 'What should change?' : 'Describe a picture'} placeholder={edit ? 'What should change?' : 'Describe a picture'} value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); form.current.requestSubmit(); } }} />
+    <input ref={pick} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) attempt(async () => setEdit(await upload(f))); }} />
+    <div className="tools"><IconButton icon="clip" label="Edit your own photo" onClick={() => pick.current.click()} />{!edit && <Choose className="slim" variant="borderless" label="Shape" value={shape} onChange={setShape} options={[['square', 'Square'], ['wide', 'Wide'], ['tall', 'Tall']]} />}<span className="grow" /><Btn main shape="circle" aria-label="Create" icon={<ArrowUp size={18} />} loading={!!busy} disabled={!prompt.trim()} /></div></div></form>
+    <Loaded of={files}>{(l) => { const p = l.filter((f) => f.mime.startsWith('image/') && f.source !== 'upload'); return p.length || busy ? <div className="gallery">{busy && <div className="making" role="status"><span className="shine">Creating…</span></div>}{p.map((f) => <button key={f.id} type="button" onClick={() => setOpen(f)}><img src={file(f.id)} alt={f.prompt || f.name} loading="lazy" /></button>)}</div> : <Nothing>No pictures yet</Nothing>; }}</Loaded>
+    {open && <Sheet title="Picture" onClose={() => setOpen(null)}><img src={file(open.id)} alt={open.prompt} style={{ width: '100%', display: 'block', borderRadius: 14 }} /><p>{open.prompt}</p><p className="muted small">{ago(open.created)}</p><div className="ends"><Do variant="text" act={async () => { await del(`files/${open.id}`); setOpen(null); files.reload(); }}>Delete</Do><Btn type="button" href={`${file(open.id)}?download`} download>Download</Btn><Btn type="button" main onClick={() => { setEdit(open); setOpen(null); }}>Edit</Btn></div></Sheet>}</Page>;
+}

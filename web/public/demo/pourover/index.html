@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pour-over timer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Pour-over</h1>
+      <div class="cups" role="group" aria-label="Cups">
+        <button type="button" data-step="-1" aria-label="One cup less">−</button>
+        <output id="cups">2 cups</output>
+        <button type="button" data-step="1" aria-label="One cup more">+</button>
+      </div>
+    </header>
+    <section class="now">
+      <p id="step">Bloom</p>
+      <p id="clock" role="timer">0:00</p>
+      <p id="pour">Pour 60 g</p>
+    </section>
+    <ol id="plan"></ol>
+    <button type="button" id="go">Start</button>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

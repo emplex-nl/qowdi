@@ -1,0 +1,17 @@
+/* The API platform: only what the app does not have yet */
+.plat-back { display: flex; align-items: center; gap: 4px; padding: calc(10px + env(safe-area-inset-top)) 8px 4px; } .plat-back .nav { flex: 1; } .plat-back svg { flex: none; }
+.plat-nav .label { padding-top: 14px; min-height: 0; } .plat-nav > div:first-child .label { padding-top: 6px; } .plat-docs { margin-top: 14px; }
+.lobe-drawer .plat-back, [class*=drawer] .plat-back { padding-top: 0; }
+.lab .lab-main { flex: 1; overflow: auto; min-height: 0; padding: 8px 16px 24px; } .lab-main > .col { max-width: 780px; margin: 0 auto; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.lab .page.plain { padding-top: 4px; } .side-knobs { border-left: 1px solid var(--line); padding: 4px 18px 24px; } .knobs .setrow { padding: 0; min-height: 36px; } .knobs .group { display: grid; gap: 8px; } .knobs strong { font-weight: 500; font-size: .875rem; }
+.drop { border: 1.5px dashed var(--field-line); border-radius: 18px; padding: 36px 16px; display: grid; gap: 14px; justify-items: center; text-align: center; } .drop.over { background: var(--surface); } .drop .row { flex-wrap: wrap; justify-content: center; }
+.clip { background: var(--surface); border-radius: 18px; padding: 14px 16px; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); } .clip audio { width: 100%; height: 40px; } .clip pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; max-height: 50dvh; overflow: auto; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; } .shots { align-items: start; } .shots figure { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; } .shots .making { aspect-ratio: 1; display: grid; place-content: center; } .shots img, .shots .making { width: 100%; display: block; border-radius: 16px; } .shots button { border: 0; padding: 0; background: none; cursor: pointer; } .shots figcaption { display: flex; align-items: center; gap: 4px; }
+.list > li > .rowlink { all: unset; flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--3); cursor: pointer; } .list > li > .rowlink:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 6px; } .list > li.row > svg, .rowlink > svg { flex: none; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 20px; margin: 0; font-size: .875rem; } .facts dt { color: var(--muted); } .facts dd { margin: 0; overflow-wrap: anywhere; }
+.hit { display: grid; gap: 4px; } .hit p { white-space: pre-wrap; overflow-wrap: anywhere; } .ends-list .row .verb { width: 52px; } .tools .linked { display: inline-flex; align-items: center; gap: 4px; }
+@media (max-width: 820px) { .numbers b { font-size: 1.25rem; } .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); } .shots:has(> :only-child) { grid-template-columns: minmax(0, 1fr); } .phone-knobs { display: inline-flex; } }
+a[data-variant=primary], a[data-variant=primary] * { color: var(--canvas) !important; }
+@media (max-width: 760px) { .ends-list .d.cut { white-space: normal; } .ends-list summary { padding-block: 10px; } }
+.platform form.row { flex-wrap: wrap; } .platform form.row > :first-child { flex: 1 1 12rem; min-width: 0; }
+@media (max-width: 760px) { .platform .list .d.cut { white-space: normal; overflow-wrap: anywhere; } }

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Qowdi: your own AI, at home</title>
+    <meta name="description" content="Chat, agents, code, calls and an API on a computer you own. Free and open source." />
+    <link rel="canonical" href="https://qowdi.emplex.nl/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://qowdi.emplex.nl/" />
+    <meta property="og:title" content="Qowdi: your own AI, at home" />
+    <meta property="og:description" content="Chat, agents, code, calls and an API on a computer you own. Free and open source." />
+    <meta property="og:image" content="https://qowdi.emplex.nl/site/share.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/icon.svg?v=3" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-180.png?v=3" />
+    <link rel="stylesheet" href="/src/site/site.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <div class="wide bar">
+        <a class="brand" href="/"><svg class="q" viewBox="9 9 82 82" aria-hidden="true"><circle cx="48" cy="48" r="31" fill="none" stroke="currentColor" stroke-width="12" /><path d="M62 64 82 85" stroke="currentColor" stroke-width="12" stroke-linecap="round" /><g class="eyes" fill="currentColor"><circle cx="39" cy="47" r="5.5" /><circle cx="57" cy="47" r="5.5" /></g></svg>Qowdi</a>
+        <nav aria-label="Main"><a href="#agents">Agents</a><a href="#code">Code</a><a href="#api">API</a><a href="#install">Install</a><a href="https://github.com/emplex-nl/qowdi">GitHub</a></nav>
+        <a class="plain" href="/sign-in">Sign in</a>
+        <a class="button" href="https://qowdi-demo.emplex.nl">Try the demo</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="wide hero">
+        <div class="say">
+          <h1>Your own AI,<br />at home</h1>
+          <p class="lead">Qowdi puts chat, agents, code, calls and an API on a computer you own. You use it from your phone, your Mac, the browser or the terminal.</p>
+          <p class="go"><a class="button big" href="https://qowdi-demo.emplex.nl">Try the demo</a><a class="more" href="#install">Install it</a></p>
+        </div>
+        <svg class="q large" viewBox="9 9 82 82" aria-hidden="true"><circle cx="48" cy="48" r="31" fill="none" stroke="currentColor" stroke-width="12" /><path d="M62 64 82 85" stroke="currentColor" stroke-width="12" stroke-linecap="round" /><g class="eyes" fill="currentColor"><circle cx="39" cy="47" r="5.5" /><circle cx="57" cy="47" r="5.5" /></g></svg>
+        <picture class="screen"><source srcset="/site/phone-chat-dark.webp" media="(max-width: 600px) and (prefers-color-scheme: dark)" width="780" height="1600" /><source srcset="/site/phone-chat-light.webp" media="(max-width: 600px)" width="780" height="1600" /><source srcset="/site/agent-dark.webp" media="(prefers-color-scheme: dark)" /><img src="/site/agent-light.webp" width="2560" height="1600" alt="A chat with the agent Robin, who found two concert tickets and now asks before changing the calendar" fetchpriority="high" /></picture>
+      </section>
+
+      <section class="wide" id="agents">
+        <div class="head"><h2>Ask once, and they keep an eye on it</h2><p>A ticket that is sold out, a price, a parcel, the weather at eight. An agent checks on its own and writes to you when something changes. It asks first before it touches your calendar.</p></div>
+        <div class="phones">
+          <figure><picture><source srcset="/site/phone-watching-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/phone-watching-light.webp" width="780" height="1600" alt="The Watching page with everything the agents keep an eye on" /></picture><figcaption>Everything they watch is on one page.</figcaption></figure>
+          <figure><picture><source srcset="/site/phone-ask-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/phone-ask-light.webp" width="780" height="1600" alt="An agent asks whether it may move a meeting" /></picture><figcaption>You decide what may happen without asking.</figcaption></figure>
+          <figure><picture><source srcset="/site/phone-call-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/phone-call-light.webp" width="780" height="1600" alt="A voice call with an agent" /></picture><figcaption>Call one and talk. The voice runs at home too.</figcaption></figure>
+        </div>
+      </section>
+
+      <section class="wide" id="code">
+        <div class="head"><h2>Hand over a coding task</h2><p>Give Qowdi a repository and say what should change. It works in a sandbox, starts the app, tests it and opens a pull request. Or point it at a folder on your Mac and follow along from your phone.</p></div>
+        <picture class="screen"><source srcset="/site/phone-code-dark.webp" media="(max-width: 600px) and (prefers-color-scheme: dark)" width="780" height="1600" /><source srcset="/site/phone-code-light.webp" media="(max-width: 600px)" width="780" height="1600" /><source srcset="/site/code-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/code-light.webp" width="2560" height="1600" alt="A coding session with the changed files on the left and the running app on the right" /></picture>
+        <dl class="facts">
+          <div><dt>In the browser</dt><dd>Files, changes, a live preview and a terminal next to the chat.</dd></div>
+          <div><dt>In your terminal</dt><dd>Type <code>qowdi</code> in any project. Sessions carry over to your phone.</dd></div>
+          <div><dt>In your editor</dt><dd>Zed and JetBrains can use it as an agent through ACP.</dd></div>
+        </dl>
+      </section>
+
+      <section class="wide" id="pictures">
+        <div class="head"><h2>Make pictures without counting them</h2><p>They are made on your own graphics chip, so there is no limit and no bill. Describe one, or hand over a photo and say what should be different.</p></div>
+        <picture class="screen"><source srcset="/site/phone-pictures-dark.webp" media="(max-width: 600px) and (prefers-color-scheme: dark)" width="780" height="1600" /><source srcset="/site/phone-pictures-light.webp" media="(max-width: 600px)" width="780" height="1600" /><source srcset="/site/pictures-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/pictures-light.webp" width="2560" height="1280" alt="The Pictures page with a cabin by the sea, a fox reading a map and a mushroom lamp" /></picture>
+      </section>
+
+      <section class="wide api" id="api">
+        <div>
+          <h2>Keep your OpenAI code</h2>
+          <p>Change the address and the key. Responses, chat, images, speech, transcription, embeddings, files, vector stores and batches answer the way your program expects.</p>
+          <p>There is a playground, a log of every call and a limit per key.</p>
+        </div>
+        <pre tabindex="0" aria-label="Example in Python"><code><span>from</span> openai <span>import</span> OpenAI
+
+client = OpenAI(
+    base_url=<b>"https://your-qowdi/v1"</b>,
+    api_key=<b>"qw-…"</b>,
+)
+answer = client.responses.create(
+    model=<b>"local"</b>,
+    input=<b>"Name three birds that stay all winter."</b>,
+)
+<span>print</span>(answer.output_text)</code></pre>
+        <picture class="screen tall"><source srcset="/site/api-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/api-light.webp" width="2560" height="1600" alt="The playground of the API with a question, an answer and the settings of the model" /></picture>
+      </section>
+
+      <section class="wide" id="one">
+        <div class="head"><h2>Five favourites, one app</h2><p>We took the best part of each product we kept switching between, and built it again so it runs at home.</p></div>
+        <dl class="from">
+          <div><dt>Claude</dt><dd>Long chats, projects with files and instructions, skills, MCP, and a coding agent in the terminal.</dd></div>
+          <div><dt>Codex</dt><dd>Hand over a task, let it run in a sandbox, get a pull request back.</dd></div>
+          <div><dt>Dots</dt><dd>An agent that plans its own checks and comes to you when there is news.</dd></div>
+          <div><dt>Muse</dt><dd>Characters with a face, a voice and a memory, that you can call.</dd></div>
+          <div><dt>OpenBot</dt><dd>Several agents on your own computer, each with a browser, tools and permissions.</dd></div>
+        </dl>
+      </section>
+
+      <section class="wide" id="install">
+        <div class="head"><h2>Put it on your own computer</h2><p>A Mac with Apple silicon or a Linux machine that stays on. Setup takes a few minutes, plus the time to download the models.</p></div>
+        <ol class="steps">
+          <li><h3>Install the server</h3><p>Paste this in the terminal of the computer that will run Qowdi, and choose <strong>Host</strong>.</p>
+            <div class="line"><code id="line">curl -fsSL https://qowdi.emplex.nl/install.sh | sh</code><button type="button" id="copy">Copy</button></div></li>
+          <li><h3>Follow the setup</h3><p>Your browser opens. Make your account, and Qowdi picks models that fit the memory it finds.</p></li>
+          <li><h3>Add your devices</h3><p>On a phone, scan the code and add Qowdi to your home screen. On a Mac, get the app and give it the address of your server. In a terminal, run the same line and choose <strong>Connect</strong>.</p></li>
+        </ol>
+        <div class="table"><table>
+          <caption>What fits your computer</caption>
+          <thead><tr><th scope="col">Memory</th><th scope="col">Chat model</th><th scope="col">Also runs at home</th><th scope="col">Download</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">24 GB or more</th><td>Gemma 4 26B</td><td>Voice, dictation, file search, pictures on a Mac</td><td>about 24 GB</td></tr>
+            <tr><th scope="row">12 to 24 GB</th><td>Gemma 4 E4B</td><td>Voice, dictation, file search, pictures on a Mac</td><td>about 13 GB</td></tr>
+            <tr><th scope="row">Less</th><td>Any model on OpenRouter, with your own key</td><td>Everything except the models</td><td>small</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <section class="wide" id="questions">
+        <h2>Questions</h2>
+        <div class="asks">
+          <details><summary>Does anything leave my computer?</summary><p>Your chats, files and memories stay there. When an agent searches the web, opens a site or uses a service you connected, that request goes out from your computer. If you switch on OpenRouter, your messages go to the model you pick there.</p></details>
+          <details><summary>Can I use it away from home?</summary><p>Yes, over a private network such as Tailscale, or on your own domain. The server never opens itself to the internet.</p></details>
+          <details><summary>What does it cost?</summary><p>Nothing. Qowdi is open source under the MIT license, and local models are free to run. You pay for power, and for OpenRouter if you use it.</p></details>
+          <details><summary>Is there an iPhone app?</summary><p>The web app works on iPhone and Android, with notifications and calls. A native iPhone app is in the repository and will come to the App Store later.</p></details>
+          <details><summary>Can I make an account here?</summary><p>No. This address is somebody’s own server, and signing in is for the owner. Yours will have your account.</p></details>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wide">
+        <p><a href="https://qowdi-demo.emplex.nl">Demo</a><a href="#install">Install</a><a href="https://github.com/emplex-nl/qowdi">GitHub</a><a href="/sign-in">Sign in</a></p>
+        <p class="fine">The people and data in the pictures are made up. Qowdi is an independent project. Claude, Codex, Dots, Muse, OpenBot and OpenAI belong to their owners, who have nothing to do with it.</p>
+      </div>
+    </footer>
+    <script type="module" src="/src/site/site.js"></script>
+  </body>
+</html>

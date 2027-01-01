@@ -1,0 +1,20 @@
+:root { --ink: #1c1512; --soft: #75665e; --paper: #fff; --brew: #7b3f1d; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --ink: #f6efe9; --soft: #a99a90; --paper: #16110e; --brew: #c98352; } }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--paper); color: var(--ink); font: 17px/1.5 system-ui, sans-serif; }
+main { min-height: 100dvh; max-width: 30rem; margin: auto; padding: 24px; display: grid; grid-template-rows: auto 1fr auto auto; gap: 20px; }
+header { display: flex; align-items: center; justify-content: space-between; }
+h1 { font-size: 1.1rem; }
+.cups { display: flex; align-items: center; gap: 6px; }
+.cups button { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: inherit; font-size: 1.4rem; }
+output { min-width: 4.2rem; text-align: center; }
+.now { align-self: center; text-align: center; }
+#step { font-size: 1.3rem; font-weight: 600; }
+#clock { font-size: clamp(5rem, 24vw, 8rem); font-weight: 600; line-height: 1.1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+#pour { color: var(--soft); }
+ol { list-style: none; padding: 0; }
+li { display: grid; grid-template-columns: 4rem 1fr auto; padding: 9px 0; color: var(--soft); background: linear-gradient(var(--brew), var(--brew)) 0 100% / var(--done, 0%) 2px no-repeat; }
+li.now-at { color: var(--ink); font-weight: 600; }
+#go { min-height: 52px; border: 0; border-radius: 26px; background: var(--brew); color: var(--paper); font: inherit; font-weight: 600; }
+button { cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--brew); outline-offset: 2px; }

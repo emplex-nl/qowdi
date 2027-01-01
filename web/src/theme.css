@@ -1,0 +1,14 @@
+/* The one idea: the companion is the only colour in the room.
+   The kit is Lobe UI in plain black, white and grey. Colour always means "this is your agent". */
+@import '@lobehub/ui/theme.css';
+@import '@lobehub/ui/style.css';
+@import 'katex/dist/katex.min.css';
+:root {
+  --line: var(--lobe-color-border-secondary); --field-line: var(--lobe-color-border); --surface: var(--lobe-color-fill-quaternary); --surface-2: var(--lobe-color-fill-tertiary);
+  --canvas: var(--lobe-color-bg-layout); --raised: var(--lobe-color-bg-elevated); --ink: var(--lobe-color-text); --muted: var(--lobe-color-text-secondary); --bad: var(--lobe-color-error-text);
+  --1: .25rem; --2: .5rem; --3: .75rem; --4: 1rem; --5: 1.5rem; --6: 2rem; --7: 3rem;
+  --r: 14px; --r-big: 24px;
+  --body: .9375rem/1.55 -apple-system, system-ui, 'Segoe UI', Roboto, sans-serif; --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+[data-theme=dark] { --canvas: #000; --frame: #000; --card: #0f0f0f; color-scheme: dark; }
+[data-theme=light] { --canvas: #fff; --frame: #f4f4f4; --card: #fff; color-scheme: light; }

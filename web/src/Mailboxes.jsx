@@ -1,0 +1,92 @@
+import { useState } from 'react';
+import { ago, attempt, copy, del, get, patch, post, tell, useLoad } from './lib.js';
+import { Area, Btn, Choose, Do, Field, Form, Icon, Loaded, More, Sheet, Sure, Tick } from './ui.jsx';
+
+// An app password is made at the provider; `at` is where.
+const WAYS = [
+  ['gmail', 'Gmail', 'With an app password', 'https://myaccount.google.com/apppasswords'],
+  ['outlook', 'Outlook and Microsoft 365', 'Through an MCP server. Microsoft does not accept passwords here.'],
+  ['icloud', 'iCloud', 'With an app-specific password', 'https://account.apple.com/account/manage'],
+  ['zoho', 'Zoho', 'With an app password. Switch on IMAP in Zoho Mail first.', 'https://accounts.zoho.com/home#security/app_password'],
+  ['fastmail', 'Fastmail', 'With an app password', 'https://app.fastmail.com/settings/security'],
+  ['yahoo', 'Yahoo', 'With an app password', 'https://login.yahoo.com/account/security'],
+  ['other', 'Another provider', 'With IMAP and SMTP'],
+  ['domain', 'Your own domain', 'Every agent its own address, such as robin@example.com'],
+  ['mcp', 'MCP server', 'One you connected under MCP'],
+];
+const nameOf = (b) => WAYS.find(([k]) => k === (b.provider || b.kind))?.[1]; const quiet = { autoComplete: 'off', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false, 'data-1p-ignore': '', 'data-lpignore': 'true' }; const secret = { ...quiet, type: 'password', autoComplete: 'new-password' };
+const Ends = ({ busy, label = 'Save' }) => <div className="ends"><Btn main disabled={busy}>{busy ? 'Trying it…' : label}</Btn></div>;
+const Name = ({ box }) => <Field label="Name" hint={box ? undefined : 'Optional'} name="name" maxLength={60} defaultValue={box?.name} autoComplete="off" />;
+const Server = ({ what, field, at, port, need = true }) => <div className="pair"><Field label={`${what} server`} name={`${field}Host`} required={need} defaultValue={at?.[0]} placeholder={`${field}.example.com`} {...quiet} /><Field label="Port" name={`${field}Port`} inputMode="numeric" defaultValue={at?.[1] || port} {...quiet} /></div>;
+
+function Account({ way, box, save }) {
+  const [key, title, , at] = WAYS.find(([k]) => k === way); const other = key === 'other';
+  return <Form onSend={(f) => save({ kind: 'imap', provider: key, ...f })}>{(busy) => <>
+    {at && !box && <p className="muted">Your normal password does not work here. Make an <a href={at} target="_blank" rel="noreferrer">app password at {title}</a>; you can take it back there at any time.</p>}
+    <Field label="Email address" name="address" type="email" required defaultValue={box?.address} {...quiet} /><Field label={other ? 'Password' : 'App password'} hint={box ? 'Leave empty to keep the one you have' : undefined} name="password" required={!box} maxLength={1000} {...secret} />
+    {other && <><Server what="Incoming" field="imap" at={box?.imap} port={993} /><Server what="Outgoing" field="smtp" at={box?.smtp} port={465} need={false} /><Field label="User name" hint="Only when it is not the email address" name="user" defaultValue={box && box.user !== box.address ? box.user : ''} {...quiet} /></>}
+    <Field label="Sender name" hint="What others see. Empty is your own name." name="sender" maxLength={80} defaultValue={box?.sender} autoComplete="off" /><Name box={box} /><Ends busy={busy} label={box ? 'Save' : 'Add'} /></>}</Form>;
+}
+function Domain({ box, save }) {
+  const [out, setOut] = useState(!box?.smtp ? 'none' : box.smtp[0].endsWith('.cloudflare.net') ? 'cloudflare' : 'smtp');
+  const send = (f) => save({ kind: 'domain', domain: f.domain, name: f.name, smtpHost: '', ...(out === 'cloudflare' && { smtpHost: 'smtp.mx.cloudflare.net', smtpPort: 465, smtpUser: 'api_token', smtpPassword: f.smtpPassword }), ...(out === 'smtp' && { smtpHost: f.smtpHost, smtpPort: f.smtpPort, smtpUser: f.smtpUser, smtpPassword: f.smtpPassword }) });
+  return <Form onSend={send}>{(busy) => <><Field label="Domain" hint="It has to be on Cloudflare, which is free" name="domain" required defaultValue={box?.address} placeholder="example.com" {...quiet} />
+    <Field group label="Sending"><Choose label="Sending" value={out} onChange={setOut} options={[['none', 'Only receive'], ['cloudflare', 'Cloudflare Email Service'], ['smtp', 'Another mail server']]} /></Field>
+    {out === 'smtp' && <><Server what="Outgoing" field="smtp" at={box?.smtp} port={465} /><Field label="User name" name="smtpUser" required defaultValue={box?.smtpUser} {...quiet} /></>}
+    {out !== 'none' && <Field key={out} label={out === 'smtp' ? 'Password' : 'API token'} hint={box?.smtp ? 'Leave empty to keep the one you have' : out === 'cloudflare' ? 'One that may edit Email Sending' : undefined} name="smtpPassword" required={!box?.smtp} {...secret} />}
+    <Name box={box} /><Ends busy={busy} label={box ? 'Save' : 'Next'} /></>}</Form>;
+}
+// The last step is at Cloudflare itself, so it is shown in the order you meet it there.
+const Steps = ({ box, onClose }) => box.worker ? <><p>Mail to {box.address} still has to find its way here. In the <a href="https://dash.cloudflare.com/" target="_blank" rel="noreferrer">Cloudflare dashboard</a>:</p>
+  <ol className="steps"><li>Open Workers, create one, and put this in it. Keep it to yourself: whoever has it can hand in mail.</li></ol><pre className="block code">{box.worker}</pre><div><Btn type="button" onClick={() => copy(box.worker)} icon={<Icon name="copy" size={16} />}>Copy</Btn></div>
+  <ol className="steps" start={2}><li>Open your domain and switch on Email Routing.</li><li>Under Routing rules, let the catch-all address send to that Worker.</li></ol><p className="muted">If {box.address} gets mail somewhere else now, switching on Email Routing moves all of it. Use a subdomain or another domain then.</p>
+  <div className="ends"><Btn type="button" main onClick={onClose}>Done</Btn></div></> : <><p>Mail for a domain can only come in when this server has an address on the internet. Set that up first, then open this mailbox again.</p><div className="ends"><Btn type="button" main onClick={onClose}>Close</Btn></div></>;
+function FromMcp({ box, outlook, save }) {
+  const servers = useLoad('connectors', ['connectors']); const [server, setServer] = useState(box?.connector || ''); const [found, setFound] = useState(null); const [tool, setTool] = useState(box?.tool || ''); const [args, setArgs] = useState(box ? JSON.stringify(box.args, null, 2) : '{}');
+  const take = (d, name) => { setTool(name); setArgs(JSON.stringify(d.tools.find((t) => t.name === name)?.args || {}, null, 2)); };
+  const open = async (id) => { setServer(id); setFound(null); const d = await get(`connectors/${id}/mail`); setFound(d); if (id !== box?.connector) take(d, d.tool); };
+  return <Loaded of={servers}>{(l) => { if (box && !found && server) attempt(() => open(server)); return !l.length ? <><p>{outlook ? 'Connect an MCP server for Outlook first. Then come back here and choose it.' : 'You have not connected an MCP server yet.'}</p><div className="ends"><a href="/settings/mcp"><Btn type="button" main>Open MCP</Btn></a></div></>
+    : <Form onSend={(f) => { if (!server || !tool) throw new Error('Choose a server and a tool.'); return save({ kind: 'mcp', connector: server, tool, args, name: f.name }); }}>{(busy) => <><Field group label="Server"><Choose label="Server" value={server || undefined} placeholder="Choose" onChange={(v) => attempt(() => open(v))} options={l.map((x) => [x.id, x.name])} /></Field>
+      {found && <><Field group label="Tool that lists new mail" hint="Qowdi calls it every two minutes to see what is new"><Choose label="Tool that lists new mail" value={tool || undefined} placeholder="Choose" onChange={(v) => take(found, v)} options={found.tools.map((t) => [t.name, t.name])} /></Field>{tool && <Field label="Input for the tool"><Area rows={4} className="code" value={args} onChange={(e) => setArgs(e.target.value)} {...quiet} /></Field>}</>}
+      <p className="muted small">An agent asks before it uses this server, unless you switch on “Read without asking” under MCP.</p><Name box={box} /><Ends busy={busy} label={box ? 'Save' : 'Add'} /></>}</Form>; }}</Loaded>;
+}
+function Setup({ way, box, onClose, onDone }) {
+  const [steps, setSteps] = useState(null); const save = async (b) => { const r = box ? await patch(`mailboxes/${box.id}`, b) : await post('mailboxes', b); onDone(); if (r.kind === 'domain' && !box) setSteps(r); else { tell(box ? 'Saved' : 'Added. Now give it to an agent.'); onClose(); } };
+  return <Sheet title={box ? box.name : way === 'mcp' ? 'Mail from an MCP server' : nameOf({ kind: way })} onClose={onClose} width={steps ? 680 : 560}>{steps ? <Steps box={steps} onClose={onClose} /> : way === 'domain' ? <Domain box={box} save={save} /> : ['mcp', 'outlook'].includes(way) ? <FromMcp box={box} outlook={way === 'outlook'} save={save} /> : <Account way={way} box={box} save={save} />}</Sheet>;
+}
+const about = (b) => b.problem || [b.address !== b.name && b.address, !b.enabled ? 'Off' : b.agents.length ? b.agents.map((a) => a.agent).join(', ') : 'No agent has it yet', !b.sends && 'receives only', b.enabled && b.checked && `checked ${ago(b.checked)}`].filter(Boolean).join(' · ');
+export function Mailboxes() {
+  const list = useLoad('mailboxes', ['mailboxes']); const [open, setOpen] = useState(null); const [gone, setGone] = useState(null);
+  const load = (b, what) => attempt(async () => { const box = await get(`mailboxes/${b.id}`); setOpen({ [what]: box }); });
+  return <><Loaded of={list}>{(l) => !!l.length && <section><h2>Your mailboxes</h2><ul className="list">{l.map((b) => <li key={b.id} className="row"><button type="button" className="item grow" onClick={() => load(b, 'box')}><Icon name="mail" /><span className="tx"><span className="t">{b.name}</span><span className={b.problem ? 'd lines bad' : 'd lines'}>{about(b)}</span></span></button>
+      <More label={`More for ${b.name}`} items={[b.kind !== 'domain' && b.enabled && ['reload', 'Check now', () => attempt(() => post(`mailboxes/${b.id}/check`), 'Checking')], b.kind === 'domain' && ['cloud', 'Cloudflare steps', () => load(b, 'steps')], ['edit', 'Change', () => load(b, 'box')], b.enabled ? ['pause', 'Switch off', () => attempt(() => patch(`mailboxes/${b.id}`, { enabled: false }))] : ['play', 'Switch on', () => attempt(() => patch(`mailboxes/${b.id}`, { enabled: true }))], ['trash', 'Delete', () => setGone(b), true]]} /></li>)}</ul></section>}</Loaded>
+    <section><h2>Add a mailbox</h2><ul className="list">{WAYS.map(([k, n, d]) => <li key={k} className="row"><span className="grow">{n}<br /><span className="muted small">{d}</span></span><Btn type="button" aria-label={`Add ${n}`} onClick={() => setOpen({ way: k })}>Add</Btn></li>)}</ul></section>
+    {open?.steps && <Sheet title={open.steps.name} onClose={() => setOpen(null)} width={680}><Steps box={open.steps} onClose={() => setOpen(null)} /></Sheet>}
+    {(open?.way || open?.box) && <Setup way={open.way || open.box.provider || open.box.kind} box={open.box} onClose={() => setOpen(null)} onDone={list.reload} />}
+    {gone && <Sure title={`Delete “${gone.name}”?`} text={gone.kind === 'domain' ? 'The mail your agents got on this domain is deleted too. You cannot undo this.' : 'Your agents can no longer use it. Nothing changes in the mailbox itself.'} yes="Delete" onClose={() => setGone(null)} onYes={async () => { await del(`mailboxes/${gone.id}`); setGone(null); list.reload(); }} />}</>;
+}
+
+// --- On the page of an agent ---
+function Link({ agent, link, boxes, onClose, onDone }) {
+  const [box, setBox] = useState(link ? { kind: link.kind, address: link.mailbox, sends: link.sends } : boxes.length === 1 ? boxes[0] : null); const [watch, setWatch] = useState(link ? link.watch : true); const [reply, setReply] = useState(!!link?.reply); const domain = box?.kind === 'domain'; const host = domain && (link ? link.own.split('@')[1] : box.address);
+  const save = async (f) => { if (!box) throw new Error('Choose a mailbox.'); const b = { prompt: f.prompt, watch, reply, ...(f.address !== undefined && { address: domain ? `${f.address.split('@')[0]}@${host}` : f.address }) }; if (link) await patch(`mail/${link.id}`, b); else await post(`agents/${agent.id}/mail`, { ...b, mailboxId: box.id }); onDone(); onClose(); };
+  return <Sheet title={link ? link.address || link.mailbox : `A mailbox for ${agent.name}`} onClose={onClose}>{!link && !boxes.length ? <><p>Add a mailbox in the settings first.</p><div className="ends"><a href="/settings/mailboxes"><Btn type="button" main>Open settings</Btn></a></div></> : <Form onSend={save}>{(busy) => <>
+    {!link && <Field group label="Mailbox"><Choose label="Mailbox" value={box?.id} placeholder="Choose" onChange={(v) => setBox(boxes.find((b) => b.id === v))} options={boxes.map((b) => [b.id, b.name])} /></Field>}
+    {domain && <Field label={`Address on ${host}`} hint="What comes before the @" name="address" required maxLength={60} defaultValue={link ? link.own.split('@')[0] : agent.name.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '')} {...quiet} />}
+    {box?.kind === 'imap' && <Field label="Only mail to" hint="Optional. For when one mailbox has more than one address." name="address" maxLength={320} defaultValue={link?.own} {...quiet} />}
+    <Field label="What to do with new mail" hint="Empty: tell me what matters and leave the rest"><Area name="prompt" rows={3} maxLength={4000} defaultValue={link?.prompt} placeholder="Tell me about invoices and add up what is still open. Answer questions about opening hours." /></Field>
+    <Tick title="Start when mail comes in" text={watch ? undefined : `${agent.name} only looks when you ask`} checked={watch} onChange={setWatch} />
+    {watch && box?.sends && box.kind !== 'mcp' && <Tick title="Answer without asking" text="Only to the person who wrote, when it is certain who that is. Everything else still asks." checked={reply} onChange={setReply} />}
+    <div className="ends"><Btn main disabled={busy}>{busy ? 'Saving…' : 'Save'}</Btn></div></>}</Form>}</Sheet>;
+}
+const LAST = { waiting: 'New mail is waiting', working: 'Reading new mail…', failed: 'The last mail did not work out', stopped: 'Stopped with the last mail' };
+export const mailState = (l) => l.problem || (!l.enabled ? 'Switched off' : !l.watch ? 'Looks when you ask' : LAST[l.last?.status] || (l.last ? `Last mail ${ago(l.last.created)}` : 'Waits for new mail'));
+export function Mail({ agent }) {
+  const list = useLoad(`agents/${agent.id}/mail`, ['mailboxes']); const boxes = useLoad('mailboxes', ['mailboxes']); const [edit, setEdit] = useState(null); const [gone, setGone] = useState(null);
+  return <section className="stack"><h2>Mail</h2><p className="muted small">{agent.name} can start when mail comes in, and write back. Sending asks you first.</p>
+    <Loaded of={list}>{(l) => <>{!!l.length && <ul className="list flat">{l.map((x) => <li key={x.id} className="row"><button type="button" className="item grow" onClick={() => setEdit(x)}><Icon name="mail" /><span className="tx"><span className="t">{x.address || x.mailbox}</span><span className={x.problem ? 'd lines bad' : 'd'}>{mailState(x)}</span></span></button><More label="More" items={[['edit', 'Change', () => setEdit(x)], ['trash', 'Take away', () => setGone(x)]]} /></li>)}</ul>}
+      <div><Do act={async () => { if (!boxes.data) await boxes.reload(); setEdit({}); }}>Add</Do></div></>}</Loaded>
+    {edit && <Link agent={agent} link={edit.id ? edit : null} boxes={(boxes.data || []).filter((b) => !list.data?.some((x) => x.mailboxId === b.id))} onClose={() => setEdit(null)} onDone={list.reload} />}
+    {gone && <Sure title={`Take ${gone.address || gone.mailbox} away?`} text={`${agent.name} no longer sees this mail. The mailbox stays in your settings.`} yes="Take away" onClose={() => setGone(null)} onYes={async () => { await del(`mail/${gone.id}`); setGone(null); list.reload(); }} />}
+  </section>;
+}

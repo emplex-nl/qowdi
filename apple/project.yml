@@ -1,0 +1,55 @@
+name: Qowdi
+options: { bundleIdPrefix: nl.emplex, deploymentTarget: { iOS: "18.0", macOS: "15.0" }, createIntermediateGroups: true }
+# Your own signing team goes in Local.xcconfig, which stays out of the repository: DEVELOPMENT_TEAM = ABCDE12345
+configFiles: { Debug: App.xcconfig, Release: App.xcconfig }
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+targets:
+  Qowdi:
+    type: application
+    platform: iOS
+    sources: [Sources, Assets.xcassets]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: nl.emplex.qowdi, TARGETED_DEVICE_FAMILY: "1,2" } }
+    info:
+      path: build/iOS-Info.plist
+      properties: &info
+        CFBundleDisplayName: Qowdi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes: [{ CFBundleURLName: nl.emplex.qowdi, CFBundleURLSchemes: [qowdi] }]
+        NSMicrophoneUsageDescription: Your agents hear you when you hold a voice call or dictate.
+        NSLocalNetworkUsageDescription: Qowdi talks to the computer in your home that runs your agents.
+        NSCameraUsageDescription: Take a picture to show it to your agent.
+        NSPhotoLibraryAddUsageDescription: Save a picture that your agent made.
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+  QowdiMac:
+    type: application
+    platform: macOS
+    sources: [Sources, Assets.xcassets, { path: ../server/partner.sh, buildPhase: resources }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: nl.emplex.qowdi.mac, PRODUCT_NAME: Qowdi, ENABLE_HARDENED_RUNTIME: true } }
+    entitlements: { path: build/mac.entitlements, properties: { com.apple.security.device.audio-input: true } }
+    info:
+      path: build/macOS-Info.plist
+      properties:
+        <<: *info
+        LSApplicationCategoryType: public.app-category.productivity
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+  QowdiTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: Qowdi }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: nl.emplex.qowdi.tests, GENERATE_INFOPLIST_FILE: true, SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated } }
+schemes:
+  Qowdi: { build: { targets: { Qowdi: all } }, test: { targets: [QowdiTests] } }
+  QowdiMac: { build: { targets: { QowdiMac: all } } }
