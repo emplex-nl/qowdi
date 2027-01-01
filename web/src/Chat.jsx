@@ -9,7 +9,7 @@ import { useFollow } from './scroll.js';
 import { Face } from './Face.jsx';
 import { dial } from './Call.jsx';
 import { Workspace } from './Workspace.jsx';
-import { resume, useDevice } from './device.js';
+import { isHere, resume, useDevice } from './device.js';
 import { makeEar, openMic } from './voice.js';
 
 export const TRUST = [['ask', 'Ask first', 'Asks before it changes anything'], ['edits', 'Edit freely', 'Edits files and uses websites, asks before commands'], ['full', 'Full access', 'Never asks']];
@@ -17,11 +17,12 @@ export const TRUST = [['ask', 'Ask first', 'Asks before it changes anything'], [
 // A session of another computer waits for that computer. One of this Mac just goes on here.
 const MAC = /Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
 function Offline({ t, onOpen }) {
-  const device = useDevice(); const here = !!device && device.id === t.deviceId; const [state, set] = useState('');
-  const open = useCallback(async () => { set('opening'); try { const ok = await resume(t.cwd); set(ok ? '' : 'closed'); if (ok) onOpen(); } catch (e) { set(e.message); } }, [t.cwd, onOpen]);
+  const device = useDevice(); const id = device?.id; const here = !!device && isHere(device, t); const [state, set] = useState('');
+  const open = useCallback(async () => { set('opening'); try { const ok = await resume(t.cwd); if (ok && id !== t.deviceId) await post(`threads/${t.id}/computer`, { deviceId: id }); set(ok ? '' : 'closed'); if (ok) onOpen(); } catch (e) { set(e.message); } }, [t.id, t.cwd, t.deviceId, id, onOpen]);
   useEffect(() => { if (here) open(); }, [here, open]);
-  return <p className="muted small offline" role="status">{!here ? <>{t.device} is offline. {MAC && !device ? <a href={`qowdi://open/code/${t.id}`}>Open the Mac app</a> : "Open Qowdi there to go on."}</>
-    : ['', 'opening'].includes(state) ? 'Opening the folder…' : <>{state === 'closed' ? `${t.cwd.split('/').at(-1)} is not open.` : state} <Btn type="button" size="small" onClick={open}>Open folder</Btn></>}</p>;
+  const button = (label) => <Btn type="button" size="small" onClick={open}>{label}</Btn>;
+  return <p className="muted small offline" role="status">{state === 'opening' || (here && !state) ? 'Opening the folder…' : state ? <>{state === 'closed' ? `${t.cwd.split('/').at(-1)} is not open.` : state} {button('Open folder')}</>
+    : <>{t.device} is offline. {device ? button('Go on here') : MAC ? <a href={`qowdi://open/code/${t.id}`}>Open the Mac app</a> : 'Open Qowdi there to go on.'}</>}</p>;
 }
 
 // The last few conversations stay in memory, so going back to one shows it at once.

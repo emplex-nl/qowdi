@@ -1,4 +1,5 @@
 // Runs the real server in an empty home folder against a pretend model service.
+import { DatabaseSync } from 'node:sqlite';
 import { deflateRawSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -282,6 +283,12 @@ test('a session says where it was started', async () => {
   if (!line) await lend(); const r = await raw('/api/threads', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Client': 'terminal', 'X-Device': 'Other' }, body: JSON.stringify({ agentId: agent.id, kind: 'code', deviceId: 'mac-1', cwd: project }) });
   const t = await r.json(); assert.equal(t.origin, 'terminal'); assert.equal(t.device, 'Sams Mac'); assert.equal(t.place, 'device'); assert.equal(t.online, true);
   assert.ok((await api('GET', 'threads?kind=code')).some((x) => x.id === t.id));
+});
+test('a session goes on when its computer comes back under a new id', async () => {
+  const t = await code(); const d = new DatabaseSync(join(home, 'qowdi.db')); d.prepare("UPDATE threads SET device_id='mac-before' WHERE id=?").run(t.id); d.close(); assert.equal((await api('GET', `threads/${t.id}`)).thread.online, false);
+  const go = (deviceId, id = t.id) => raw(`/api/threads/${id}/computer`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId }) });
+  assert.equal((await go('mac-unknown')).status, 403); const r = await go('mac-1'); assert.equal(r.status, 200); const now = await r.json(); assert.equal(now.online, true); assert.equal(now.deviceId, 'mac-1'); assert.equal(now.cwd, t.cwd); assert.equal((await raw(`/api/code/${t.id}/files`)).status, 200);
+  assert.equal((await go('mac-other')).status, 409); assert.equal((await go('mac-1', (await chat()).id)).status, 400);
 });
 // Reads a terminal's stream until it shows something.
 const shell = async (id) => { const c = new AbortController(); const r = await raw(`/api/code/${id}/terminal?cols=90&rows=30`, { signal: c.signal }); assert.equal(r.status, 200); const s = { text: '', ended: false, leave: () => c.abort(), type: (text) => api('POST', `code/${id}/terminal`, { text }), sees: (re, what) => until(() => re.test(s.text), what).catch((e) => { throw new Error(`${e.message}\n${JSON.stringify(s)}`); }) }; (async () => { try { const d = new TextDecoder(); for await (const x of r.body) s.text += d.decode(x, { stream: true }); } catch (e) { s.why = e.message; } s.ended = true; })(); return s; };

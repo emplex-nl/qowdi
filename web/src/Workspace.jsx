@@ -7,7 +7,7 @@ import { Patch, langOf } from './Messages.jsx';
 
 // What happens in a code session, next to the conversation: its files, the app itself, its Git and a terminal
 const Terminal = lazy(() => import('./Terminal.jsx'));
-export const Workspace = ({ thread, tab, busy }) => tab === 'terminal' ? <Suspense fallback={<div className="apptools" />}><Terminal thread={thread} /></Suspense> : tab === 'app' ? <Running thread={thread} busy={busy} /> : tab === 'files' ? <Files thread={thread} /> : <Changes thread={thread} busy={busy} />;
+export const Workspace = ({ thread, tab, busy }) => tab === 'terminal' ? <Suspense fallback={<div className="apptools" />}><Terminal thread={thread} /></Suspense> : tab === 'app' ? <Running thread={thread} busy={busy} /> : tab === 'files' ? <Files key={String(thread.online)} thread={thread} /> : <Changes key={String(thread.online)} thread={thread} busy={busy} />;
 
 const changedIn = (text = '') => { const m = new Map(); for (const p of text.split(/^(?=diff --git )/m)) { if (p.startsWith('diff --git ')) m.set(/^\+\+\+ b\/(.+)$/m.exec(p)?.[1] || /^--- a\/(.+)$/m.exec(p)?.[1] || p.split('\n')[0].split(' b/').at(-1), /^new file/m.test(p) ? 'New' : 'Changed'); else for (const l of p.split('\n')) if (l.startsWith('?? ')) m.set(l.slice(3), 'New'); } return m; };
 

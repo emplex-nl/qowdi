@@ -104,14 +104,37 @@ func (t *Talk) here(state func(bool)) error {
 	}
 	dir := cwd()
 	if t.thread != nil {
-		if t.thread.S("place") != "device" || t.thread.S("deviceId") != deviceID() {
+		if !fromHere(t.thread) {
 			return nil
 		}
 		dir = t.thread.S("cwd")
 	}
 	l, err := lend(t.c, dir, state)
 	t.link = l
+	if err == nil && t.thread != nil {
+		t.thread, err = moved(t.c, t.thread)
+	}
 	return err
+}
+
+// fromHere says whether a session was made on this computer, also when the computer got a new id since, for example after a new installation
+func fromHere(t J) bool {
+	if t.S("place") != "device" {
+		return false
+	}
+	name := hostname()
+	if len(name) > 6 && strings.EqualFold(name[len(name)-6:], ".local") {
+		name = name[:len(name)-6]
+	}
+	return t.S("deviceId") == deviceID() || !t.B("online") && t.S("device") == strings.ReplaceAll(name, "-", " ")
+}
+
+// moved tells the server the new id of this computer, once its folder is open
+func moved(c *Client, t J) (J, error) {
+	if t.S("deviceId") == deviceID() {
+		return t, nil
+	}
+	return c.post("threads/"+t.S("id")+"/computer", J{"deviceId": deviceID()})
 }
 func (t *Talk) close() {
 	if t != nil && t.link != nil {

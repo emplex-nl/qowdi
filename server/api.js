@@ -160,6 +160,10 @@ export const api = {
   'GET /api/threads/:id': (c) => { const t = own('threads', c); c.send(200, { thread: threadView(t), messages: agentLoop.messagesOf(t.id), approvals: all("SELECT id,title,detail,repeatable FROM approvals WHERE thread_id=? AND status='waiting'", t.id).map((a) => ({ ...a, detail: parse(a.detail) })) }); },
   async 'PATCH /api/threads/:id'(c) { const t = own('threads', c); const b = await c.json();
     update('threads', c.params.id, { ...(b.title !== undefined && { title: text(b.title, 80) }), ...(TRUST.includes(b.trust) && { trust: b.trust }), ...(b.pinned !== undefined && { pinned: b.pinned ? '1' : '' }), ...(b.project !== undefined && { project: b.project ? own('projects', c, text(b.project)).id : '' }) }); emit(c.user.id, 'changed', { what: 'threads' }); c.send(200, threadView(own('threads', c))); },
+  // A computer can come back under a new id, for example after a new installation. You open the session there, and it goes on there.
+  async 'POST /api/threads/:id/computer'(c) { const t = own('threads', c); if (t.place !== 'device') fail(400, 'This session does not run on one of your computers.'); const id = text((await c.json()).deviceId, 60);
+    if (id !== t.device_id) { if (online(t) || agentLoop.busy(t.id)) fail(409, `This session is open on ${t.device}.`); const on = await folderOn(c.user.id, id, t.cwd); closeCoder(t.id); apps.stop(t.id); closeTerminal(t.id); update('threads', t.id, { device_id: on.device_id, device: on.device, cwd: on.cwd }); emit(c.user.id, 'changed', { what: 'threads' }); }
+    c.send(200, threadView(own('threads', c))); },
   'DELETE /api/threads/:id'(c) { const t = own('threads', c); agentLoop.stopTurn(c.params.id); closeCoder(t.id); apps.stop(t.id); closeTerminal(t.id); run('DELETE FROM threads WHERE id=?', c.params.id); if (t.place === 'cloud') removeSandbox(t.id)?.catch((e) => console.error(e.message)); emit(c.user.id, 'changed', { what: 'threads' }); c.send(200, { ok: true }); },
   async 'POST /api/threads/:id/messages'(c) {
     const t = own('threads', c); const b = await c.json(); const content = text(b.content, 40_000); await reach(t);

@@ -591,7 +591,7 @@ func (e *editor) back(p J) (*acpSession, J, error) {
 		return nil, nil, err
 	}
 	t := d.O("thread")
-	if t.S("kind") != "code" || t.S("deviceId") != deviceID() {
+	if t.S("kind") != "code" || !fromHere(t) {
 		return nil, nil, fault{invalid, "That session belongs to another computer."}
 	}
 	if s := e.session(t.S("id")); s != nil {
@@ -599,6 +599,10 @@ func (e *editor) back(p J) (*acpSession, J, error) {
 	}
 	l, err := lend(e.client(), t.S("cwd"), nil)
 	if err != nil {
+		return nil, nil, err
+	}
+	if t, err = moved(e.client(), t); err != nil {
+		l.Close()
 		return nil, nil, err
 	}
 	e.listen()
@@ -663,7 +667,7 @@ func (e *editor) method(name string, p J) (any, error) {
 		l, err := e.client().all("threads?kind=code")
 		out := []J{}
 		for _, t := range l {
-			if t.S("deviceId") == deviceID() && (p.S("cwd") == "" || t.S("cwd") == p.S("cwd")) {
+			if fromHere(t) && (p.S("cwd") == "" || t.S("cwd") == p.S("cwd")) {
 				title := t.S("title")
 				if title == "" {
 					title = "New session"
