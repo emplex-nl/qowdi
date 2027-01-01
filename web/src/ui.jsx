@@ -10,7 +10,7 @@ export const IconButton = ({ icon, label, on, ...p }) => { const b = <ActionIcon
 // A menu behind three dots. Items: [icon, label, what to do, danger]; false leaves one out, '-' draws a line.
 export const More = ({ label = 'More', items, children, placement = 'bottomRight', width }) => <DropdownMenu placement={placement} {...(width && { popupProps: { style: { width, maxWidth: 'none' } } })} items={() => (typeof items === 'function' ? items() : items).filter(Boolean).map((x, i) => x === '-' ? { type: 'divider', key: i } : { key: x[1], icon: ICONS[x[0]], label: x[1], danger: x[3], onClick: x[2] })}>{children || <ActionIcon icon={Ellipsis} aria-label={label} />}</DropdownMenu>;
 
-export const Btn = ({ main, type = 'submit', children, ...p }) => <Button variant={main ? 'primary' : 'outline'} htmlType={type} {...p}>{children}</Button>;
+export const Btn = ({ main, type = 'submit', children, ...p }) => <Button variant={main ? 'primary' : 'outline'} htmlType={type} className={main && p.href ? 'filled' : undefined} {...p}>{children}</Button>;
 // A button that says it is busy without changing size
 export function Do({ children, busy, act, done, main, ...p }) {
   const [on, set] = useState(false); const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);

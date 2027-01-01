@@ -140,7 +140,7 @@ html.ios .app, html.ios .door, html.ios .lobe-modal__wrapper { transition: heigh
 .change { width: 100%; }
 @media (max-width: 820px) { .app:has(.split.open > .panel:not(.work)) .view > .top { display: none; } .begin .attop { display: block; } .begin .who > * { display: none; } .stagebox { padding-bottom: env(safe-area-inset-bottom); } }
 .log .lobe-flex:has(.change, .term) { width: 100%; min-width: 0; }
-a[class*=btn-primary], a[class*=btn-variant-solid] { color: var(--canvas); }
+a.filled:is(:link, :visited, :hover) { color: var(--canvas); text-decoration: none; }
 /* A link that looks like a button reads like one, whatever the browser does with links */
 .getapp a[class*=btn]:is(:link, :visited) { color: var(--ink); -webkit-text-fill-color: currentColor; background: var(--surface-2); text-decoration: none; }
 /* One conversation per agent: a line where a new chat began */
