@@ -13,3 +13,7 @@ export const closeFolder = (path) => ask({ do: 'close', path });
 export const resume = async (path) => { try { return await ask({ do: 'resume', path }); } catch (e) { if (!/Not allowed/.test(e.message)) throw e; return !!await openFolder(); } }; // an app from before this could only open a folder by hand
 // The same computer under another id, for example after a new installation: its name still matches what the server keeps.
 export const isHere = (device, t) => device.id === t.deviceId || device.name.replace(/\.local$/i, '').replaceAll('-', ' ') === t.device;
+// An app that runs on this Mac, shown by the Mac app at its own address. `look` says where on the page it goes.
+export const look = (m) => ask({ do: 'look', ...m });
+export const picture = () => ask({ do: 'picture' });
+export const servePages = (path, root) => ask({ do: 'serve', path, root });

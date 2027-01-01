@@ -17,8 +17,9 @@ import { canShrink, engineState, freeMemory, stopAll, warm, warmCall } from './e
 import { computers, folderOn, hands, online, reach } from './devices.js';
 import { answers, closeCoder, forget, partnerModels, partners } from './coders.js';
 import { fileOf, saveFile } from './files.js';
+import { commitOf, gitOf } from './git.js';
 import { fail } from './fail.js';
-import { command, install, terminalCommand } from './install.js';
+import { command, install, phoneApp, terminalCommand } from './install.js';
 import { door, setLan } from './lan.js';
 import * as mcp from './mcp.js';
 import { checkUrl } from './net.js';
@@ -248,10 +249,12 @@ export const api = {
   'GET /api/code/computers': (c) => c.send(200, computers(c.user.id).map((d) => ({ ...d, folders: d.folders.map((p) => ({ path: p, name: home(p) })) }))),
   async 'GET /api/code/:id/files'(c) { const t = own('threads', c); if (t.kind !== 'code') fail(400, 'This chat has no project.'); c.send(200, await (await codeOn(t)).list({ limit: 1500 })); },
   async 'GET /api/code/:id/file'(c) { const t = own('threads', c); const on = await codeOn(t); let r; try { r = await on.read({ path: c.query.get('path'), max: 500_000 }); } catch (e) { fail(e.status || 404, e.message); } c.send(200, { text: r.text }); },
-  async 'GET /api/code/:id/diff'(c) { const t = own('threads', c); if (t.place === 'cloud') return c.send(200, { git: true, text: await cloudDiff(t) }); const r = await (await codeOn(t)).run({ command: 'git -c core.fsmonitor=false -c diff.external= status --short && git -c core.fsmonitor=false diff --no-ext-diff --no-textconv HEAD', timeout: 15_000 }); c.send(200, { git: r.code === 0, text: r.code === 0 ? r.out : '' }); },
+  async 'GET /api/code/:id/diff'(c) { const t = own('threads', c); if (t.kind !== 'code') fail(400, 'This chat has no project.'); c.send(200, t.place === 'cloud' ? { git: true, text: await cloudDiff(t) } : await gitOf(await codeOn(t))); },
+  async 'GET /api/code/:id/commit'(c) { const t = own('threads', c); if (t.kind !== 'code' || t.place === 'cloud') fail(400, 'This chat has no project on a computer.'); c.send(200, await commitOf(await codeOn(t), c.query.get('id') || '')); },
   // The app of a session and where to look at it.
   async 'GET /api/code/:id/app'(c) { const t = own('threads', c); c.send(200, await apps.view(t, codeNow(t), { secure: c.secure, host: c.req.headers.host })); },
   async 'POST /api/code/:id/app'(c) { const t = own('threads', c); if (t.kind !== 'code') fail(400, 'This chat has no project.'); const b = await c.json(); const on = await codeOn(t); await apps.start(t, on, { command: text(b.command, 2000) }); c.send(200, await apps.view(t, on, { secure: c.secure, host: c.req.headers.host })); },
+  async 'POST /api/code/:id/faults'(c) { const t = own('threads', c); const app = apps.appOf(t.id); if (app) apps.hear(app, await c.json()); c.send(200, { ok: true }); },
   'DELETE /api/code/:id/app'(c) { own('threads', c); apps.stop(c.params.id); c.send(200, { ok: true }); },
   // What is on the terminal's screen, for as long as you look
   async 'GET /api/code/:id/terminal'(c) {
@@ -353,7 +356,7 @@ export const api = {
   async 'GET /api/parts'(c) { c.send(200, await offer()); },
   async 'POST /api/parts'(c) { const { parts } = await c.json(); begin(Array.isArray(parts) ? parts : [], () => emitAll('changed', { what: 'status' })); c.send(200, await offer()); },
   async 'DELETE /api/parts'(c) { halt(); c.send(200, await offer()); },
-  'GET /api/downloads': (c) => c.send(200, { mac: command(c), terminal: terminalCommand(c) }),
+  'GET /api/downloads': (c) => c.send(200, { mac: command(c), terminal: terminalCommand(c), phone: phoneApp() }),
   async 'GET /api/downloads/terminal'(c) { const file = terminalFor(c.query.get('platform') || ''); if (!file) fail(404, 'There is no terminal app for that computer here.'); c.bytes(await readFile(file), 'application/octet-stream', { 'Content-Disposition': 'attachment; filename="qowdi"' }); },
   'GET /api/push': (c) => c.send(200, { key: vapid().publicKey }),
   async 'POST /api/push'(c) { const s = await c.json(); let u; try { u = await checkUrl(s.endpoint, true); } catch { fail(400, 'That is not a push address.'); } run('INSERT OR REPLACE INTO push_subs(endpoint,user_id,sub,session) VALUES(?,?,?,?)', u, c.user.id, JSON.stringify({ endpoint: u, keys: s.keys }), c.user.hash); c.send(200, { ok: true }); },

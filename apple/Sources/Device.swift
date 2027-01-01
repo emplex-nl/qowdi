@@ -50,7 +50,7 @@ import WebKit
             let pause = Task { _ = try? await Task.sleep(for: .seconds(wait)) }; nudge = pause; await pause.value
         }
     }
-    private func forget() { if !account.isEmpty { account = ""; folders = []; tell() } }
+    private func forget() { if !account.isEmpty { account = ""; folders = []; tell(); Look.shared.off(); Pages.shared.keep { _ in false } } }
     func quit() { line?.end(now: true) }
 
     /// A project folder, never the whole home folder or disk.
@@ -81,15 +81,16 @@ import WebKit
         }
         try await keep(); return true
     }
+    private func lent(_ path: String) throws -> String { guard let real = Files.realpath(path), folders.contains(where: { real == $0 || real.hasPrefix("\($0)/") }) else { throw Oops("That folder is not open on this computer.") }; return real }
     private func close(_ path: String) async throws { folders.removeAll { $0 == path }; try await keep() }
     private func keep() async throws {
-        UserDefaults.standard.set(folders, forKey: key); tell()
+        UserDefaults.standard.set(folders, forKey: key); tell(); let now = folders; Pages.shared.keep { p in now.contains { p == $0 || p.hasPrefix("\($0)/") } }
         if let line, on { if folders.isEmpty { line.end() } else { await line.lend(folders) }; return }
         nudge?.cancel(); if folders.isEmpty { return }
         for _ in 0..<80 { if on { await line?.lend(folders); return }; try await Task.sleep(for: .milliseconds(100)) }
         throw Oops("This Mac could not connect to Qowdi. Try again in a moment.")
     }
-    private var view: [String: Any] { ["id": id, "name": name, "folders": folders] }
+    private var view: [String: Any] { ["id": id, "name": name, "folders": folders, "look": true] }
     private func tell() { let p = Page.shared; if p.atHome { p.web.callAsyncJavaScript("dispatchEvent(new CustomEvent('qowdi:device', { detail: device }))", arguments: ["device": view], in: nil, in: .page) } }
 }
 
@@ -103,6 +104,9 @@ extension Device: WKScriptMessageHandlerWithReply, WKHTTPCookieStoreObserver {
             case "open": return (try await open() ?? NSNull(), nil)
             case "resume": return (try await resume(b["path"] as? String ?? ""), nil)
             case "close": try await close(b["path"] as? String ?? ""); return (NSNull(), nil)
+            case "look": if b["off"] != nil { Look.shared.off() } else if b["hide"] != nil { Look.shared.hide() } else { try Look.shared.show(b) }; return (NSNull(), nil)
+            case "picture": return (await Look.shared.picture() ?? NSNull(), nil)
+            case "serve": return (try await Pages.shared.port(try lent(b["path"] as? String ?? ""), b["root"] as? String ?? "."), nil)
             case "update": try await Update.run(); return (NSNull(), nil)
             default: return (nil, "Not allowed.")
             }

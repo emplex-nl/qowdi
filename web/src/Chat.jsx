@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { agentOf, ago, attempt, call, file, get, go, hear, patch, post, saveFile, store, upload, useHear, useLoad, useStore, wide } from './lib.js';
 import { ArrowDown, ArrowUp, Square } from 'lucide-react';
 import { Button, Highlighter, Tabs, TextArea } from '@lobehub/ui';
-import { Btn, Burger, Choices, Do, Icon, IconButton, Loaded, Modes, More, Nothing, Sheet, Text, Trouble } from './ui.jsx';
+import { Calm, Btn, Burger, Choices, Do, Icon, IconButton, Loaded, Modes, More, Nothing, Sheet, Text, Trouble } from './ui.jsx';
 import { Acts, Ask, Message } from './Messages.jsx';
 import { ThreadMenu, Where } from './Threads.jsx';
 import { useFollow } from './scroll.js';
@@ -16,13 +16,15 @@ export const TRUST = [['ask', 'Ask first', 'Asks before it changes anything'], [
 
 // A session of another computer waits for that computer. One of this Mac just goes on here.
 const MAC = /Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
-function Offline({ t, onOpen }) {
+function Offline({ t, onOpen, big }) {
   const device = useDevice(); const id = device?.id; const here = !!device && isHere(device, t); const [state, set] = useState('');
   const open = useCallback(async () => { set('opening'); try { const ok = await resume(t.cwd); if (ok && id !== t.deviceId) await post(`threads/${t.id}/computer`, { deviceId: id }); set(ok ? '' : 'closed'); if (ok) onOpen(); } catch (e) { set(e.message); } }, [t.id, t.cwd, t.deviceId, id, onOpen]);
   useEffect(() => { if (here) open(); }, [here, open]);
   const button = (label) => <Btn type="button" size="small" onClick={open}>{label}</Btn>;
+  const link = MAC && <a href={`qowdi://open/code/${t.id}`}>Open the Mac app</a>;
+  if (big) return <Calm icon="laptop" role="status" title={state === 'opening' || (here && !state) ? 'Opening the folder…' : state === 'closed' ? `${t.cwd.split('/').at(-1)} is not open` : state || `${t.device} is offline`}>{state ? state !== 'opening' && button('Open folder') : here ? null : device ? button('Go on here') : <p className="small">{link || 'Open Qowdi there to go on'}</p>}</Calm>;
   return <p className="muted small offline" role="status">{state === 'opening' || (here && !state) ? 'Opening the folder…' : state ? <>{state === 'closed' ? `${t.cwd.split('/').at(-1)} is not open.` : state} {button('Open folder')}</>
-    : <>{t.device} is offline. {device ? button('Go on here') : MAC ? <a href={`qowdi://open/code/${t.id}`}>Open the Mac app</a> : 'Open Qowdi there to go on.'}</>}</p>;
+    : <>{t.device} is offline. {device ? button('Go on here') : link || 'Open Qowdi there to go on.'}</>}</p>;
 }
 
 // The last few conversations stay in memory, so going back to one shows it at once.
@@ -126,7 +128,7 @@ const Past = memo(({ chat: { thread, messages, approvals }, agent, acts }) => <A
 const IDEAS = [['Today’s news', 'What is worth knowing in the news today? Give me five lines with links.'], ['Draw something', 'Draw a picture of a lighthouse in a storm, wide.'], ['Build a page', 'Make a small web page: a calm breathing timer with a slowly growing circle. One HTML file.'], ['Plan my mornings', 'Every weekday at 8:00, tell me the weather and one thing to look forward to.']];
 
 export function Chat({ id, agentId, code, start, ideas, under }) {
-  const me = useStore((s) => s.me); const t = useThread(id); const online = useStore((s) => s.online); const thread = t.thread;
+  const me = useStore((s) => s.me); const t = useThread(id); const online = useStore((s) => s.online); const thread = t.thread; const off = thread?.place === 'device' && !thread.online;
   const agent = id && !thread ? null : agentOf(me, thread ? thread.agentId : agentId) || (id ? null : me.plain); const plain = !!agent?.plain;
   const [shown, setPanel] = useState(''); const panel = plain && shown === 'browser' ? '' : shown; const [made, setMade] = useState(null); const [trust, setTrust] = useState(false); const [pending, setPending] = useState(null);
   const { ref, away, open, follow, box, leave } = useFollow(); const flow = !!agent && !plain && !code && (!thread || (thread.kind === 'chat' && !thread.project)); const before = useEarlier(flow ? agent.id : '', id, box); const born = useRef(null); const own = useRef(null);
@@ -166,13 +168,13 @@ export function Chat({ id, agentId, code, start, ideas, under }) {
           {waits && !last?.running && <li className="now">{!plain && <Face look={agent.look} size={32} state="thinking" />}<span className="shine" role="status">{doing}</span></li>}
           {!busy && last?.error && <li className="stack" role="alert"><p className="bad">{last.error}</p><div className="row"><Do act={() => now.current.retry()}>Try again</Do></div></li>}</ol></main>
           {away && <button type="button" className="jump" aria-label="Go to the latest message" onMouseDown={(e) => e.preventDefault()} onClick={follow}><ArrowDown size={18} aria-hidden="true" /></button>}</div>}
-      {thread?.place === 'device' && !thread.online && <Offline key={id} t={thread} onOpen={t.load} />}
+      {off && !(panel && panel !== 'made') && <Offline key={id} t={thread} onOpen={t.load} />}
       <Composer key="composer" busy={!!busy} draftKey={draft} hint={code ? 'Describe a task' : plain ? 'Ask anything' : `Message ${agent.name}`} research={!code} onSend={send} onStop={() => attempt(() => post(`threads/${id}/stop`))} partner={partner} onCall={code || plain ? undefined : () => dial(agent, ring())}
         left={<>{code && id && thread?.place !== 'cloud' && <Btn type="button" size="small" variant="text" onClick={() => setTrust(true)}>{TRUST.find(([k]) => k === mode)?.[1]}</Btn>}</>} />
       {empty && !id && under}
       {empty && ideas?.length !== 0 && <div className="start">{(ideas || IDEAS).map(([n, x]) => <Btn key={n} type="button" shape="round" size="small" onClick={() => attempt(() => send({ content: x }))}>{n}</Btn>)}</div>}
       {!online && <p className="muted small offline" role="status">Reconnecting…</p>}
-    </div>{panel && <aside className={`panel ${code && panel !== 'made' ? 'work' : ''}`} aria-label={{ browser: 'Browser', app: 'Browser', changes: 'Git', files: 'Files', terminal: 'Terminal' }[panel] || 'Preview'}>{panel === 'browser' ? <Screen agent={agent} onClose={shut} /> : panel === 'made' ? made && <Preview made={made} onClose={shut} /> : thread && <Workspace key={id} thread={thread} tab={panel} busy={!!busy} />}</aside>}</div>
+    </div>{panel && <aside className={`panel ${code && panel !== 'made' ? 'work' : ''}`} aria-label={{ browser: 'Browser', app: 'Browser', changes: 'Git', files: 'Files', terminal: 'Terminal' }[panel] || 'Preview'}>{panel === 'browser' ? <Screen agent={agent} onClose={shut} /> : panel === 'made' ? made && <Preview made={made} onClose={shut} /> : off ? <Offline key={id} big t={thread} onOpen={t.load} /> : thread && <Workspace key={id} thread={thread} tab={panel} busy={!!busy} />}</aside>}</div>
     {trust && <Sheet title="Permissions" onClose={() => setTrust(false)} width={440}><Choices label="Permissions" value={mode} onChange={(k) => attempt(() => patch(`threads/${id}`, { trust: k }))} options={TRUST} /></Sheet>}
   </Acts>;
 }

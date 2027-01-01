@@ -73,8 +73,10 @@ extension Page: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         return nil
     }
     private func mine(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme) && url.host() == address?.url.host() }
-    private func outside(_ url: URL) {
-        guard ["https", "http", "mailto"].contains(url.scheme) else { return }
+    func outside(_ url: URL) {
+        // A newer version of this app, from the computer it is connected to. iOS asks before it installs.
+        let update = url.scheme == "itms-services" && atHome && URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "url" }?.value.flatMap(URL.init).map { address?.isSame($0) == true } == true
+        guard update || ["https", "http", "mailto"].contains(url.scheme) else { return }
         #if os(iOS)
         UIApplication.shared.open(url)
         #else
@@ -89,6 +91,8 @@ extension Page: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private func hangUp() {
         #if os(iOS)
         Call.shared.end()
+        #else
+        Look.shared.off()
         #endif
     }
     func webView(_ w: WKWebView, decideMediaCapturePermissionsFor o: WKSecurityOrigin, initiatedBy f: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {

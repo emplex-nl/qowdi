@@ -57,6 +57,7 @@ function fault(app, text, path = '') {
 }
 const fine = (app) => { if (!app.faults.length) return; app.faults = []; emit(app.userId, 'changed', { what: 'faults', threadId: app.id }); };
 export const faultsOf = (app) => { const l = app.faults; fine(app); return l.map((f) => `${f.text}${f.path ? ` (on ${f.path})` : ''}`); };
+export function hear(app, b) { app.used = Date.now(); if (b.fresh) return fine(app); if (typeof b.text === 'string') fault(app, b.text, typeof b.path === 'string' ? b.path : ''); }
 // While an agent looks at the page itself, what it meets is not the user's news.
 export const checking = (app) => { app.checking++; return () => { app.checking--; }; };
 export const inside = async (app) => `http://127.0.0.1:${(await entry(app, 'http')).address().port}/__qowdi/${app.key}`;
@@ -98,10 +99,12 @@ export const running = (id) => ['starting', 'running'].includes(apps.get(id)?.st
 
 // What the screen shows. The address fits how you came in: http here, https from another device.
 export async function view(t, on, { secure, host } = {}) {
-  const app = apps.get(t.id); const plan = app || (on && online(t) && guess(await on.peek().catch(() => []))) || (t.app ? { command: t.app } : {}); const out = { state: app?.state || 'none', command: plan.command || '', page: !!plan.folder, log: app?.log || '', why: app?.why || '', faults: app?.faults || [], url: '' };
+  const app = apps.get(t.id); const plan = app || (on && online(t) && guess(await on.peek().catch(() => []))) || (t.app ? { command: t.app } : {}); const out = { state: app?.state || 'none', command: plan.command || '', page: !!plan.folder, log: app?.log || '', why: app?.why || '', faults: app?.faults || [], url: '', root: '', port: 0 };
   if (app?.state !== 'running' || !host) return out;
+  // On the computer that runs it, the app is simply at its own address there.
+  if (t.place === 'device') { out.root = app.root || ''; out.port = app.at?.port || 0; }
   const name = host.replace(/:\d+$/, '').toLowerCase();
-  if (outside().includes(name)) return { ...out, why: 'Previews only open on your home network.' };
+  if (outside().includes(name)) return { ...out, why: t.place === 'device' ? `This app runs on ${t.device}. You can see it there, and on your home network.` : 'This app runs on your server. You can see it on your home network.' };
   const kind = secure ? 'https' : 'http'; const server = await entry(app, kind);
   return { ...out, url: `${kind}://${name}:${server.address().port}/__qowdi/${app.key}` };
 }

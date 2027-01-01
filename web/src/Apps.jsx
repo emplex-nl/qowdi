@@ -14,8 +14,9 @@ export function Scan({ path = '', children }) {
 // Qowdi on every device you have
 export function Apps() {
   const files = useLoad('downloads');
+  const ios = handheld && !/Android/.test(navigator.userAgent);
   const steps = <ol className="howto"><li>Open Qowdi in Safari</li><li>Tap Share, then Add to Home Screen</li></ol>;
-  const mobile = <Get key="phone" icon="phone" title="iPhone and iPad">{installed() && handheld ? <p className="muted">You are using it now</p> : handheld ? steps
+  const mobile = <Get key="phone" icon="phone" title="iPhone and iPad">{ios && files.data?.phone && !(window.qowdiApp && files.data.phone.build <= Number(window.qowdiBuild || 0)) ? <div><Btn type="button" main href={files.data.phone.url}>{window.qowdiApp ? 'Install the new version' : 'Install the app'}</Btn></div> : installed() && handheld ? <p className="muted">You are using it now</p> : handheld ? steps
     : <Scan><ol className="howto"><li>Scan with the camera</li><li>If Safari warns about the certificate, tap Show Details, then visit this website</li><li>Tap Share, then Add to Home Screen</li></ol></Scan>}</Get>;
   const mac = <Get key="mac" icon="laptop" title="Mac" text="Chat and code in the folders on that Mac">{window.qowdiApp === 'mac' ? <p className="muted">You are using it now</p> : <Loaded of={files}>{(d) => d.mac ? <><p>Paste this in Terminal on that Mac</p><Line text={d.mac} main /></> : <p className="muted">Not built on this computer yet</p>}</Loaded>}</Get>;
   const terminal = <Get key="cli" icon="terminal" title="Terminal" text="Chat, code and every setting, on a Mac or on Linux"><Loaded of={files}>{(d) => <><p>Paste this in a terminal</p><Line text={d.terminal} /></>}</Loaded></Get>;

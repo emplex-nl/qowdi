@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { deflateRawSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer as createHttp, request } from 'node:http';
 import { connect as plain, createServer } from 'node:net';
@@ -301,6 +301,15 @@ test('a session has a terminal: a closed one in the sandbox, your own in your fo
     await api('DELETE', `code/${t.id}/terminal`); await until(() => b.ended, 'the end'); await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 'the program to end'); await api('DELETE', `threads/${t.id}`);
   }
 });
+test('the Git panel shows new files, changes and commits of a folder on a computer, and leaves its Git alone', { skip: process.platform !== 'darwin' }, async () => {
+  const t = await code({ trust: 'full' }); const git = (...a) => execFileSync('git', ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.com', ...a], { cwd: project, encoding: 'utf8' }); const look = () => api('GET', `code/${t.id}/diff`);
+  assert.equal((await look()).git, false);
+  git('init', '-q', '-b', 'main'); writeFileSync(join(project, 'new one.txt'), 'first\n'); mkdirSync(join(project, 'node_modules'), { recursive: true }); writeFileSync(join(project, 'node_modules', 'x.js'), 'x'); const before = git('status', '--porcelain');
+  const a = await look(); assert.equal(a.branch, 'main'); assert.deepEqual(a.commits, []); assert.match(a.text, /new file mode[\s\S]*\+\+\+ b\/new one\.txt\n[\s\S]*\+first/); assert.ok(!a.text.includes('node_modules')); assert.equal(git('status', '--porcelain'), before); assert.ok(!readdirSync(join(project, '.git')).some((f) => f.startsWith('qowdi')));
+  git('add', 'new one.txt'); git('commit', '-qm', 'Add a file'); writeFileSync(join(project, 'new one.txt'), 'second\n');
+  const b = await look(); assert.match(b.text, /-first\n\+second/); assert.equal(b.commits[0].title, 'Add a file'); assert.match((await api('GET', `code/${t.id}/commit?id=${b.commits[0].id}`)).text, /\+first/);
+  await api('GET', `code/${t.id}/commit?id=HEAD`, undefined, 400); rmSync(join(project, '.git'), { recursive: true }); rmSync(join(project, 'node_modules'), { recursive: true }); rmSync(join(project, 'new one.txt')); await api('DELETE', `threads/${t.id}`);
+});
 test('an app on another computer shows its preview here, and a computer can come and go', { skip: process.platform !== 'darwin' }, async () => {
   const t = await code({ trust: 'full' });
   writeFileSync(join(project, 'app.mjs'), `import { createServer } from 'node:http';\nconst s = createServer(async (q, r) => { let n = 0; for await (const c of q) n += c.length; r.setHeader('Content-Type', 'text/html'); q.url === '/big' ? r.end(Buffer.alloc(6_000_000, 'a')) : r.end('got ' + n); });\ns.on('upgrade', (q, k) => { k.write('HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: x\\r\\n\\r\\n'); k.on('data', (d) => k.end('echo ' + d)); });\ns.listen(process.env.PORT, '127.0.0.1');`);
@@ -309,6 +318,12 @@ test('an app on another computer shows its preview here, and a computer can come
   assert.equal(await (await get('/', { method: 'POST', body: 'x'.repeat(2_000_000) })).text(), 'got 2000000'); assert.equal((await (await get('/big')).text()).length, 6_000_000);
   assert.deepEqual([...new Set(await Promise.all(Array.from({ length: 30 }, async () => (await get('/')).text())))], ['got 0']);
   const echo = await new Promise((ok) => { const k = plain(at.port, '127.0.0.1', () => k.write(`GET / HTTP/1.1\r\nHost: ${at.host}\r\nOrigin: ${at.origin}\r\nCookie: ${Cookie}\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n`)); let d = ''; k.on('data', (x) => { if (!d) k.write('hello'); d += x; }); k.on('close', () => ok(d)); }); assert.match(echo, /101[^]*echo hello/);
+  // The computer that runs the app shows it at its own address, also when you come in from the internet, and tells what went wrong in the page.
+  assert.equal(app.root, ''); assert.equal(await (await fetch(`http://127.0.0.1:${app.port}/`)).text(), 'got 0');
+  const far = await new Promise((ok, no) => request({ host: '127.0.0.1', port: PORT, path: `/api/code/${t.id}/app`, headers: { Host: 'away.example.com', Cookie: jar } }, async (r) => { let b = ''; for await (const d of r) b += d; ok(JSON.parse(b)); }).on('error', no).end());
+  assert.equal(far.url, ''); assert.equal(far.port, app.port); assert.match(far.why, /runs on Sams Mac/);
+  const faults = async () => (await api('GET', `code/${t.id}/app`)).faults; await api('POST', `code/${t.id}/faults`, { text: 'nope is not defined', path: '/about' }); assert.deepEqual((await faults()).map((f) => [f.text, f.path]), [['nope is not defined', '/about']]);
+  await api('POST', `code/${t.id}/faults`, { fresh: true }); assert.deepEqual(await faults(), []);
   // Only our own apps may lend folders: a web page or a stranger gets nowhere.
   const up = (headers, path = '/api/device/link') => new Promise((ok) => { const r = request({ host: '127.0.0.1', port: PORT, path, headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', ...headers } }, (res) => { res.resume(); ok(res.statusCode); }); r.on('upgrade', (res, k) => { k.destroy(); ok(101); }); r.on('error', () => ok(0)); r.end(); });
   assert.equal(await up({ 'X-Qowdi': '1' }), 401); assert.equal(await up({ Cookie: jar }), 403); assert.equal(await up({ Cookie: jar, 'X-Qowdi': '1', Origin: 'http://evil.example' }), 403); assert.equal(await up({ Cookie: jar, 'X-Qowdi': '1' }, '/api/device/tunnel/abc'), 404); assert.equal(await up({ Cookie: jar, 'X-Qowdi': '1' }), 101);
@@ -625,6 +640,17 @@ test('the Mac app installs with one line and knows its address', async (t) => {
   install['GET /api/install'](a.c); assert.match(a.out, /codesign --verify/); assert.match(a.out, /\nmain\n$/);
   const kept = (out) => JSON.parse(Buffer.from(/address -data ([\da-f]+)/.exec(out)[1], 'hex')); assert.match(kept(a.out).url, /^http:\/\/localhost:\d+$/);
   config.publicHosts.push('home.example.com'); try { const b = ask('home.example.com'); assert.equal(command(b.c), 'curl -fsSL https://home.example.com/api/install | sh'); install['GET /api/install'](b.c); assert.deepEqual(kept(b.out), { url: 'https://home.example.com', pin: '' }); assert.match(b.out, /connects to https:\/\/home\.example\.com/); } finally { config.publicHosts.pop(); }
+});
+
+test('the iPhone app is offered at an address that nobody can guess', async (t) => {
+  const { install, phoneApp } = await import('../server/install.js'); const { existsSync } = await import('node:fs'); const { config, ROOT } = await import('../server/config.js');
+  if (!existsSync(`${ROOT}/apple/build/Qowdi.ipa`)) return t.skip('The iPhone app is not built here.');
+  assert.equal(phoneApp(), null); config.publicHosts.push('home.example.com');
+  try {
+    const at = new URL(new URL(phoneApp().url).searchParams.get('url')); assert.equal(at.origin, 'https://home.example.com'); const key = at.pathname.split('/').at(-2); assert.match(key, /^[\da-f]{48}$/); let out; const c = (k) => ({ params: { key: k }, bytes: (b) => { out = b; } });
+    install['GET /api/install/phone/:key/manifest'](c(key)); assert.ok(String(out).includes(`https://home.example.com/api/install/phone/${key}/app`)); await install['GET /api/install/phone/:key/app'](c(key)); assert.equal(out.subarray(0, 2).toString(), 'PK');
+    assert.throws(() => install['GET /api/install/phone/:key/manifest'](c('0'.repeat(48))), { status: 404 }); await assert.rejects(install['GET /api/install/phone/:key/app'](c('wrong')), { status: 404 });
+  } finally { config.publicHosts.pop(); }
 });
 
 test('a chat without an agent has no browser, an agent and a code session do', async () => {

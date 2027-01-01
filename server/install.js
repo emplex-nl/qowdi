@@ -1,7 +1,7 @@
 // Puts the Mac app or the terminal app on a computer at home with one line in Terminal. It comes straight from this computer, which the line recognises by its
 // certificate, so nothing in between can swap it. On your own name on the internet the official certificate does that. What gets installed knows the address it came from.
 import { createHash, X509Certificate } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ROOT, config } from './config.js';
@@ -32,6 +32,13 @@ export function command(c) { const w = existsSync(APP) && way(c); return w ? `${
 const goal = (w) => w.app && config.publicHosts[0] ? { url: `https://${config.publicHosts[0]}` } : w;
 const address = (w) => Buffer.from(JSON.stringify({ url: w.url, pin: w.app ? new URL(w.app).searchParams.get('pin').replace(/[^\da-f]/gi, '').toUpperCase() : '' })).toString('hex');
 const built = () => { if (!existsSync(APP)) fail(404, 'The Mac app is not built on this computer yet.'); };
+
+// The iPhone app that apple/phone.sh made. iOS itself fetches it, and only from an address with an official certificate.
+const IPA = join(ROOT, 'apple', 'build', 'Qowdi.ipa');
+const made = () => { try { return existsSync(IPA) ? JSON.parse(readFileSync(join(ROOT, 'apple', 'build', 'phone.json'), 'utf8')) : null; } catch { return null; } };
+const place = (m) => `https://${config.publicHosts[0]}/api/install/phone/${m.key}`;
+export function phoneApp() { const m = config.publicHosts[0] && made(); return m ? { build: m.build, url: `itms-services://?action=download-manifest&url=${encodeURIComponent(`${place(m)}/manifest`)}` } : null; }
+const phone = (c) => { const m = config.publicHosts[0] && made(); return m && m.key === c.params.key ? m : fail(404, 'There is no such page.'); };
 
 const PLATFORMS = ['darwin-arm64', 'darwin-amd64', 'linux-arm64', 'linux-amd64']; const RELEASE = 'curl -fsSL https://qowdi.emplex.nl/install.sh | sh';
 export function terminalCommand(c) { const w = PLATFORMS.some(terminalFor) && way(c); return w ? `${w.curl} ${w.url}/api/install/terminal | sh` : RELEASE; }
@@ -85,5 +92,16 @@ main() {
 main
 `), 'text/plain; charset=utf-8');
   },
+  'GET /api/install/phone/:key/manifest'(c) {
+    const m = phone(c);
+    c.bytes(Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>items</key><array><dict>
+<key>assets</key><array><dict><key>kind</key><string>software-package</string><key>url</key><string>${place(m)}/app</string></dict></array>
+<key>metadata</key><dict><key>bundle-identifier</key><string>nl.emplex.qowdi</string><key>bundle-version</key><string>${m.build}</string><key>kind</key><string>software</string><key>title</key><string>Qowdi</string></dict>
+</dict></array></dict></plist>
+`), 'text/xml; charset=utf-8');
+  },
+  async 'GET /api/install/phone/:key/app'(c) { phone(c); c.bytes(await readFile(IPA), 'application/octet-stream'); },
   async 'GET /api/install/mac'(c) { built(); c.bytes(await readFile(APP), 'application/zip'); },
 };

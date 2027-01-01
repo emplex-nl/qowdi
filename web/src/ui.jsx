@@ -35,6 +35,8 @@ export function Sure({ title, text, yes, onYes, onClose }) { return <Sheet title
 export const Trouble = ({ error, retry }) => <div role="alert" className="stack"><p>{error.message}</p>{retry && <div><Btn type="button" onClick={retry}>Try again</Btn></div>}</div>;
 export const Loaded = ({ of, children }) => of.data !== undefined ? children(of.data) : of.error ? <Trouble error={of.error} retry={of.reload} /> : <div role="status" aria-label="Loading"><Skeleton active paragraph={{ rows: 3 }} title={false} /></div>;
 export const Nothing = ({ children }) => <Empty description={children} />;
+// A quiet word in the middle of a panel: nothing here, or its computer is away
+export const Calm = ({ icon, title, role, children }) => <div className="calm" role={role}>{icon && <Icon name={icon} size={28} />}<p>{title}</p>{children}</div>;
 export const Sub = ({ base, items, at, label }) => <nav className="subnav" aria-label={label}>{items.map(([k, name]) => <a key={k} href={`${base}/${k}`} ref={at === k ? (e) => { const n = e?.parentElement; if (n) n.scrollLeft = e.offsetLeft - (n.clientWidth - e.offsetWidth) / 2; } : undefined} aria-current={at === k ? 'page' : undefined}>{name}</a>)}</nav>;
 export function Burger() { const folded = useStore((s) => s.folded); const needs = useStore((s) => s.me?.needs); return <span className={folded ? 'burger always' : 'burger'}>{!!needs && <span className="dot" role="img" aria-label="Something needs you" />}<IconButton icon="menu" label="Open the menu" onClick={() => matchMedia('(max-width: 820px)').matches ? store.set({ menu: true }) : store.set({ folded: false })} /></span>; }
 // Chat or Code, always in the same place. Each side opens where you left it.
