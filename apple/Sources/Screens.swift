@@ -12,15 +12,26 @@ struct Root: View {
         return AnyShapeStyle(.background)
     }
 
+    /// On a Mac the page starts below the title bar. Under it, WebKit paints that strip itself, in a colour that lags behind the theme.
+    private var host: some View {
+        #if os(macOS)
+        WebHost().ignoresSafeArea(edges: [.horizontal, .bottom])
+        #else
+        WebHost().ignoresSafeArea()
+        #endif
+    }
+
     var body: some View {
         Group {
             if let a = server.address {
-                WebHost().ignoresSafeArea().onAppear { page.show(a) }.onChange(of: a) { page.show(a) }
+                host.onAppear { page.show(a) }.onChange(of: a) { page.show(a) }
                     .overlay { if let t = page.trouble { Away(text: t, change: { changing = true }).background(behind) } }
             } else { Connect() }
         }
         #if os(macOS)
         .background(Tinted())
+        .background { Rectangle().fill(behind).ignoresSafeArea() }
+        .toolbarBackground(.hidden, for: .windowToolbar).toolbar(removing: .title)
         #endif
         .onOpenURL {
             // qowdi://open/code/… shows that session, from a link in the browser

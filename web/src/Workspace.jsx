@@ -1,7 +1,7 @@
 import { Highlighter, Input, Tree } from '@lobehub/ui';
 import { File, FileCode, FileCog, FileImage, FileText } from 'lucide-react';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { ago, attempt, del, go, post, tell, useHear, useLoad, useStore, wide } from './lib.js';
+import { ago, attempt, complain, del, go, post, tell, useHear, useLoad, useStore, wide } from './lib.js';
 import { Btn, Calm, Choices, Do, Field, Form, Icon, IconButton, Loaded, Nothing, Sheet, Text } from './ui.jsx';
 import { isHere, look, picture, servePages, useDevice } from './device.js';
 import { handheld } from './Apps.jsx';
@@ -94,7 +94,7 @@ function Running({ thread, busy, onClose }) {
   const app = useLoad(`code/${id}/app`, ['app', 'faults', 'threads']); const a = app.data; const [round, setRound] = useState(0); const [slim, setSlim] = useState(false); const [log, setLog] = useState(false); const [other, setOther] = useState(false); const tried = useRef(false); const was = useRef(busy);
   // The page inside says where it is. You can also type where to go.
   const [path, setPath] = useState('/'); const [goal, setGoal] = useState('/'); const frame = useRef(); const port = a?.state === 'running' ? a.port || pages : 0; const here = mac && device.look; const host = port && (here || !a.url) ? `localhost:${port}` : a?.url ? new URL(a.url).host : '';
-  useEffect(() => { setPages(0); if (here && a?.state === 'running' && a.root) servePages(thread.cwd, a.root).then(setPages, (e) => tell(e.message)); }, [here, a?.state, a?.root]);
+  useEffect(() => { setPages(0); if (here && a?.state === 'running' && a.root) servePages(thread.cwd, a.root).then(setPages, (e) => complain(e.message)); }, [here, a?.state, a?.root]);
   const heard = useRef(Promise.resolve()); const fault = (b) => { heard.current = heard.current.then(() => post(`code/${id}/faults`, b)).catch(() => {}); };
   useEffect(() => { const f = (e) => { if (e.source === frame.current?.contentWindow && e.data?.qowdi === 'page' && typeof e.data.path === 'string') been(e.data.path); }; addEventListener('message', f); return () => removeEventListener('message', f); }, []);
   // Where you have been in the app, for the two arrows

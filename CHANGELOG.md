@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.1, 2 January 2027
+
+- **New messages in the corner.** What Qowdi tells you in passing, such as *Copied* or why something did not work, now stands bottom right, and at the top on a phone. Close it or swipe it away. Something that went wrong no longer gets a green tick.
+- *Undo* in the calendar is in the same kind of message.
+- **The title bar of the Mac app follows your theme again.** It no longer stays light above a dark page, and the page starts neatly below it. This needs the new Mac app: choose *Install* in the sidebar.
+- **Live calls in the settings is easier to read.** Every choice is a row with a tick, and the models show their price.
+- **The agent stands neatly on the left** in its chat, in line with the message bar.
+- **The mailbox next to a chat is tidier.** While it loads you see the shape of the list, an empty one says what to do, and a mail opens with its subject at once.
+
 ## 1.1.0, 2 January 2027
 
 - **Server access.** A switch on the page of an agent, under Permissions. That agent can then use the whole computer that runs Qowdi: files anywhere, commands without a fence, and on a Mac also the screen, the mouse and the keyboard. It is off for every agent, and only you can turn it on. On a Mac the page also shows which permissions macOS still needs from you.

@@ -1,11 +1,11 @@
 // The calendar: day, week, month, year and a list. Your own things are grey, what agents do has their face and colour.
 import './calendar.css';
-import { Segmented } from '@lobehub/ui';
+import { Segmented, toast } from '@lobehub/ui';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { addDays, addMonths, atOf, isDay, layout, number, wallOf, weekNumber, weekStart, weekday } from '../../server/dates.js';
 import { Details, Editor, FIRST, Quiet, Which, ZONE, clock, long, say, today, wall, whenOf } from './CalendarItem.jsx';
 import { Face } from './Face.jsx';
-import { agentOf, attempt, call, del, go, patch, post, saveFile, useLoad, useStore } from './lib.js';
+import { agentOf, attempt, call, del, go, patch, post, saveFile, useLoad, useMedia, useStore } from './lib.js';
 import { Btn, Icon, IconButton, More, Nothing, Page, Sheet, Text, Tick, Trouble } from './ui.jsx';
 
 const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year'], ['agenda', 'List']]; const HOUR = 52; const STEP = 15; const SHORT = 26; // minutes that the smallest block takes up
@@ -14,7 +14,6 @@ const plus = (w, days, mins) => { const t = number(w.slice(0, 10)) * 1440 + minu
 const daysFrom = (day, n) => Array.from({ length: n }, (_, i) => addDays(day, i)); const monthOf = (day) => `${day.slice(0, 8)}01`; const weeksOf = (day) => { const a = weekStart(monthOf(day), FIRST); return Math.ceil((number(addMonths(monthOf(day), 1)) - number(a)) / 7); };
 const whole = (x) => x.allDay || x.end - x.start >= 86400_000; const spanOf = (x) => x.allDay ? [x.day, x.lastDay] : [wall(x.start).slice(0, 10), wall(Math.max(x.start, x.end - 1)).slice(0, 10)];
 const isPast = (x, now) => x.type === 'run' || x.past || x.done || (x.type === 'reminder' ? false : x.type === 'goal' ? !x.running : Math.max(x.end, x.start + 60_000) < now);
-function useMedia(q) { const [on, set] = useState(() => matchMedia(q).matches); useEffect(() => { const m = matchMedia(q); const f = () => set(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [q]); return on; }
 
 // Who it is of, as a colour. Nothing of yours has one.
 const tint = (me, x) => { const color = x.agentId && agentOf(me, x.agentId)?.look.color; return color && color !== 'ink' ? { '--who': `var(--lobe-${color}-${color === 'cyan' ? 10 : 9})` } : undefined; };
@@ -157,8 +156,8 @@ export function Calendar({ view: asked, day: wanted }) {
   const items = useMemo(() => data.items.filter((x) => !hidden.includes(groupOf(x)) && !(hidden.includes('run') && (x.type === 'run' || x.past))).map((x) => x.key === moving?.key ? { ...x, ...moving } : x).sort((a, b) => a.start - b.start), [data, hidden, moving]); const quiet = data.quiet.filter((q) => !hidden.includes(q.agentId || 'automation'));
   const planOf = (x) => data.plans.find((p) => p.id === x.id); const can = (x) => ['event', 'reminder'].includes(x.type) || (x.type === 'task' && !x.watch && planOf(x)?.repeat === 'never');
   const show = (d, v = view, replace) => go(`/calendar/${v}/${d}`, { replace }); const page = (n) => show({ day: () => addDays(day, n), week: () => addDays(day, 7 * n), month: () => addMonths(day, n), year: () => addMonths(day, 12 * n), agenda: () => addMonths(day, n) }[view]());
-  const done = (text, undo, ok) => { setNote({ text, undo, ok, at: Date.now() }); }; useEffect(() => { if (!note) return; const i = setTimeout(() => setNote(null), note.undo ? 9000 : 3500); return () => clearTimeout(i); }, [note]);
-  const undo = () => { const n = note; if (!n?.undo) return; setNote(null); attempt(async () => { await (typeof n.undo === 'function' ? n.undo() : post('calendar/undo', { undo: n.undo })); done('Put back'); load.reload(); }); };
+  const done = (text, key) => { const n = key ? { undo: key } : null; setNote(n); toast.success({ id: 'calendar', description: text, duration: n ? 9000 : 4000, actions: n && [{ label: 'Undo', variant: 'secondary', onClick: () => undo(n) }], onClose: () => setNote((x) => x === n ? null : x) }); };
+  const undo = (n) => { setNote(null); toast.dismiss('calendar'); attempt(async () => { await (typeof n.undo === 'function' ? n.undo() : post('calendar/undo', { undo: n.undo })); done('Put back'); load.reload(); }); };
   const saved = (text, key, d) => { setSheet(null); setGhost(null); load.reload(); done(text, key); if (d && isDay(d) && view !== 'year' && (d < from || d >= to)) show(d); }; const close = () => { setSheet(null); setGhost(null); };
   const add = (draft) => { const g = draft || (() => { const d = cursor.on || day !== t || view === 'month' ? cursor.day : t; const next = d === t && !cursor.on ? plus(wall(now).slice(0, 14) + '00', 0, 60) : `${d}T${cursor.on ? timeAt(cursor.min) : '09:00'}`; return { start: next, end: plus(next, 0, 60) }; })(); setGhost(g.allDay ? { days: [g.start, g.end] } : g); setSheet({ is: 'new', draft: g }); };
   const see = (x) => setSheet({ is: 'see', x });
@@ -175,7 +174,7 @@ export function Calendar({ view: asked, day: wanted }) {
   // Keys work anywhere on the page, except while you type or a window is open.
   const keys = useRef(null); keys.current = (e) => {
     if (sheet || e.defaultPrevented || e.target.closest?.('input, textarea, select, [role=dialog], [role=menu], [role=listbox], [contenteditable], .side, .slide')) return; const k = e.key; const stop = () => e.preventDefault();
-    if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'z' && note?.undo) { stop(); return undo(); } if (e.metaKey || e.ctrlKey) return;
+    if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'z' && note?.undo) { stop(); return undo(note); } if (e.metaKey || e.ctrlKey) return;
     const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k]; const el = e.target.closest?.('[data-key]'); const x = el && items.find((i) => i.key === el.dataset.key);
     if (x && can(x) && e.altKey && arrow) { stop(); const [dx, dy] = arrow; const timed = !whole(x) && view !== 'month'; if (x.allDay) { if (!e.shiftKey && (dx || view === 'month')) { const n = dx || dy * 7; move(x, { days: [addDays(x.day, n), addDays(x.lastDay, n)] }); } } else if (e.shiftKey) { if (dy && x.type === 'event' && x.end + dy * STEP * 60_000 > x.start) move(x, { start: wall(x.start), end: plus(wall(x.end), 0, dy * STEP) }); } else move(x, { start: plus(wall(x.start), dx || (timed ? 0 : dy * 7), timed ? dy * STEP : 0), end: plus(wall(x.end), dx || (timed ? 0 : dy * 7), timed ? dy * STEP : 0) }); pick.current = x.key; return; }
     if (e.altKey) return; if (x && (k === 'Delete' || k === 'Backspace')) { stop(); const item = data.mine.find((m) => m.id === x.id); return item ? remove(x, item) : see(x); }
@@ -200,7 +199,7 @@ export function Calendar({ view: asked, day: wanted }) {
       {load.error && !load.data ? <div className="cal-trouble"><Trouble error={load.error} retry={load.reload} /></div>
         : view === 'month' ? <Month {...common} onDay={toDay} /> : view === 'year' ? <div className="cal-pad"><Year day={day} items={items} now={now} phone={phone} cursor={cursor} onDay={toDay} /></div> : view === 'agenda' ? <div className="cal-pad"><Agenda me={me} day={day} items={items} now={now} until={to} onOpen={see} onLater={() => setLater((n) => Math.min(390, n + 60))} /></div> : <Times key={view} {...common} at={at} days={view === 'day' ? [day] : week} onDay={toDay} />}
       {phone && <button type="button" className="cal-plus" aria-label="New" onClick={() => add()}><Icon name="plus" size={24} /></button>}
-      <div className="cal-note-at" role="status">{note && <div className="cal-toast"><span>{note.text}</span>{note.undo && <button type="button" onClick={undo}>Undo</button>}</div>}</div></main>
+    </main>
     {sheet?.is === 'new' && <Editor draft={{ allDay: false, ...sheet.draft }} onClose={close} onSaved={saved} />}{sheet?.is === 'edit' && <Editor seen={sheet.x} item={sheet.item} plan={sheet.plan} onClose={close} onSaved={saved} />}{sheet?.is === 'see' && <Details seen={items.find((x) => x.key === sheet.x.key) || sheet.x} data={data} onClose={close} onSaved={saved} onRemove={remove} onEdit={(x, item, plan) => setSheet({ is: 'edit', x, item, plan: item ? undefined : plan })} />}
     {sheet?.is === 'which' && <Which word={sheet.word} onPick={sheet.pick} onClose={close} />}{sheet?.is === 'quiet' && <Quiet list={quiet} onClose={close} />}{sheet?.is === 'jump' && <Jump day={day} t={t} onPick={(d) => { setSheet(null); show(d); }} onClose={close} />}
     {sheet?.is === 'keys' && <Sheet title="Keyboard shortcuts" width={440} onClose={close}><dl className="cal-keys">{KEYS.map(([k, v]) => <div key={k}><dt>{v}</dt><dd>{k}</dd></div>)}</dl></Sheet>}

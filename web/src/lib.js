@@ -1,4 +1,4 @@
-import { toast as ding } from '@yusufceng1z/ding-react';
+import { toast } from '@lobehub/ui';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { shown, tidy } from './themes.js';
 
@@ -26,10 +26,11 @@ export const upload = (file) => post('files', file, { raw: true, headers: { 'X-N
 // One small store: who you are, and a passing message
 const makeStore = (state) => { const subs = new Set(); return { get: () => state, set(p) { state = { ...state, ...p }; for (const f of subs) f(); }, sub(f) { subs.add(f); return () => subs.delete(f); } }; };
 export const store = makeStore({ me: undefined, door: '', online: true, menu: false, palette: false, call: null, callSmall: false, folded: localStorage.folded === '1', look: tidy({ mode: localStorage.theme, light: localStorage.lightSkin, dark: localStorage.darkSkin }), theme: 'dark', skin: '' });
+export function useMedia(q) { const [on, set] = useState(() => matchMedia(q).matches); useEffect(() => { const m = matchMedia(q); const f = () => set(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [q]); return on; }
 export const useStore = (pick) => useSyncExternalStore(store.sub, () => pick(store.get()));
 export const loadMe = async () => { try { const me = await get('me'); if (me.user.look && !localStorage.theme) paint(me.user.look); store.set({ me, door: '' }); } catch (e) { if (e.status !== 401) throw e; } };
-export const tell = (text) => ding.success(text, { duration: 4000 });
-const complain = (text) => ding.error(text, { duration: 7000 });
+export const tell = (text) => toast.success({ id: text, description: text, duration: 4000 });
+export const complain = (text) => toast.error({ id: text, description: text, duration: 7000 });
 export const attempt = async (work, done) => { try { const r = await work(); if (done) tell(done); return r ?? true; } catch (e) { if (e.name !== 'AbortError') complain(e.message); return undefined; } };
 
 // The look: light, dark or what the device does, with a theme for each. Remembered on this device, and with your account for the next one.

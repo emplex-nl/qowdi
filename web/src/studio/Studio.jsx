@@ -1,6 +1,6 @@
 import { Download, Heart, Search, SquareCheck, Trash2, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { attempt, back, go, patch, post, saveFile, tell, useHear, useLoad } from '../lib.js';
+import { attempt, complain, back, go, patch, post, saveFile, useHear, useLoad } from '../lib.js';
 import { Btn, Burger, Calm, Choose, IconButton, Loaded, Sure, Text, Trouble } from '../ui.jsx';
 import { Create, draft } from './Create.jsx';
 import { Gallery } from './Gallery.jsx';
@@ -37,5 +37,5 @@ export function Pictures({ id }) {
         : models.data ? <Create {...{ data: models.data, choice, op, sources, setSources, add, details, field, words, setWords }} busy={busy > 0} onDetails={() => setDetails((v) => !v)} onSent={sent} /> : <div className="composer"><Loaded of={models}>{() => null}</Loaded></div>}</div>
       {details && can && !chosen && <Tray title={choice.now.name} inline={room} onClose={() => setDetails(false)}><Details choice={choice} data={models.data} /></Tray>}{over && <div className="st-drop" aria-hidden="true"><p>Drop it here to work from it</p></div>}</div>
     {sure && <Sure title={`Delete ${picks.length === 1 ? 'this picture' : `${picks.length} pictures`}?`} text={picks.some((p) => p.versions > 1) ? 'All their versions go too. This can not be undone.' : 'This can not be undone.'} yes="Delete" onClose={() => setSure(false)} onYes={async () => { await post('studio/delete', { ids: picks.map((p) => p.id), versions: true }); setSources((l) => l.filter((s) => !picks.some((p) => p.id === s.id))); setChosen(null); await of.reload(); }} />}
-    {id && models.data && <Suspense fallback={<div className="st-editor" aria-busy="true" />}><Editor id={id} data={models.data} jobs={jobs} reloadJobs={jobsOf.reload} onClose={close} onGallery={of.reload} onSource={(p) => { go('/pictures', { replace: true }); source(p); }} onReuse={(p) => { const s = p.settings; const how = s.sources?.length ? 'edit' : 'make'; if (!reuse(s, models.data, how)) return tell('That model is not there any more. The words are back.'), setWords(p.prompt), go('/pictures', { replace: true }); setWords(p.prompt); setSources((s.sources || []).map((x) => ({ id: x }))); go('/pictures', { replace: true }); focus(); }} /></Suspense>}</>;
+    {id && models.data && <Suspense fallback={<div className="st-editor" aria-busy="true" />}><Editor id={id} data={models.data} jobs={jobs} reloadJobs={jobsOf.reload} onClose={close} onGallery={of.reload} onSource={(p) => { go('/pictures', { replace: true }); source(p); }} onReuse={(p) => { const s = p.settings; const how = s.sources?.length ? 'edit' : 'make'; if (!reuse(s, models.data, how)) return complain('That model is not there any more. The words are back.'), setWords(p.prompt), go('/pictures', { replace: true }); setWords(p.prompt); setSources((s.sources || []).map((x) => ({ id: x }))); go('/pictures', { replace: true }); focus(); }} /></Suspense>}</>;
 }

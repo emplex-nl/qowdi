@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { attempt, call, del, go, post, store, tell, useHear, useLoad, useStore } from './lib.js';
+import { attempt, complain, call, del, go, post, store, useHear, useLoad, useStore } from './lib.js';
 import { Btn, Calm, Icon, IconButton, More, Text } from './ui.jsx';
 import { Face } from './Face.jsx';
 import { linkOf } from './links.js';
@@ -89,7 +89,7 @@ function Page({ room, tab, name, onNext, onClose, onGone }) {
   const send = (e) => { const l = line.list; const p = l.at(-1); if (p && p.t === e.t && e.t === 'move') l[l.length - 1] = e; else if (p && p.t === e.t && e.t === 'wheel') l[l.length - 1] = { ...e, dx: p.dx + e.dx, dy: p.dy + e.dy }; else if (p && p.t === e.t && e.t === 'text') l[l.length - 1] = { ...p, s: p.s + e.s }; else l.push(e); flush(); };
   const took = (r) => { if (r.cursor !== undefined) setCursor(r.cursor); if (r.choose) setPicks(r.choose); if (r.copied !== undefined) { line.copied?.(r.copied); line.copied = null; } if (r.error) setNo(r.error); };
   // The clipboard has to be asked for during the key press, while the words are still on their way.
-  const copy = (t) => { const words = new Promise((r) => { line.copied = r; }); send({ t }); const late = async () => { const w = await words; if (!w) return; try { await navigator.clipboard.writeText(w); } catch { const x = Object.assign(document.createElement('textarea'), { value: w, className: 'sr' }); document.body.append(x); x.select(); const ok = document.execCommand('copy'); x.remove(); area.current?.focus(); if (!ok) tell('Your browser does not let Qowdi copy here'); } };
+  const copy = (t) => { const words = new Promise((r) => { line.copied = r; }); send({ t }); const late = async () => { const w = await words; if (!w) return; try { await navigator.clipboard.writeText(w); } catch { const x = Object.assign(document.createElement('textarea'), { value: w, className: 'sr' }); document.body.append(x); x.select(); const ok = document.execCommand('copy'); x.remove(); area.current?.focus(); if (!ok) complain('Your browser does not let Qowdi copy here'); } };
     try { navigator.clipboard.write([new ClipboardItem({ 'text/plain': words.then((w) => w ? new Blob([w], { type: 'text/plain' }) : Promise.reject(new Error('nothing'))) })]).catch(late); } catch { late(); } };
 
   // Where the picture lies in the panel, and the point of the page under your finger
@@ -128,7 +128,7 @@ function Page({ room, tab, name, onNext, onClose, onGone }) {
   useLayoutEffect(empty, []);
   const field0 = { ref: area, className: 'webkeys', tabIndex: -1, rows: 1, defaultValue: FILL, 'aria-label': 'Typing in the page. Escape leaves it.', autoComplete: 'off', 'data-1p-ignore': true, 'data-lpignore': 'true', onKeyDown: press, onFocus: () => setTyping(true), onBlur: () => { setTyping(false); empty(); },
     onInput: () => { if (!mind.current.making) words(); }, onCompositionStart: (e) => { mind.current.making = true; for (const _ of e.data || '') send({ t: 'key', k: 'Backspace', m: [], mac: MAC }); }, onCompositionUpdate: (e) => send({ t: 'ime', s: e.data || '' }), onCompositionEnd: (e) => { mind.current.making = false; send({ t: 'said', s: e.data || '' }); empty(); },
-    onPaste: (e) => { e.preventDefault(); const t = e.clipboardData.getData('text/plain'); if (t) send({ t: 'paste', s: t }); else if (e.clipboardData.files.length) tell('Only text can be pasted here'); } };
+    onPaste: (e) => { e.preventDefault(); const t = e.clipboardData.getData('text/plain'); if (t) send({ t: 'paste', s: t }); else if (e.clipboardData.files.length) complain('Only text can be pasted here'); } };
   const url = s?.url || ''; const act = (t, x) => { setNo(''); send({ t, ...x }); }; const bad = s?.error || (!drawn && trouble); const note = s?.notice || no || (drawn && trouble); const blank = s && !url && !s.loading;
   return <><Bar url={url} onGo={(to) => act('open', { url: to })} back={s?.back} forward={s?.forward} onBack={() => act('back')} onForward={() => act('forward')} loading={s?.loading} onReload={url ? () => act('reload') : undefined} onStop={() => act('stop')} out={url} onClose={onClose} />
     {s?.ask && <div className="webnote" role="alertdialog" aria-label="The page asks"><span className="grow lines">{s.ask.text}</span>{s.ask.kind !== 'alert' && <Btn type="button" size="small" onClick={() => answer(false)}>Cancel</Btn>}<Btn type="button" main size="small" onClick={() => answer(true)}>OK</Btn></div>}

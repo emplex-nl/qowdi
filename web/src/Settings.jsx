@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ago, attempt, del, get, go, loadMe, patch, post, tell, useLoad, useStore } from './lib.js';
+import { ago, attempt, complain, del, get, go, loadMe, patch, post, tell, useLoad, useStore } from './lib.js';
 import { Area, both, Btn, Check, Do, Empty, Field, Form, IconButton, Loaded, Page, Part, Row, Sheet, Skeleton, Sub, Sure, Text, Tick } from './ui.jsx';
 import { Account } from './Account.jsx';
 import { Models } from './Models.jsx';
@@ -16,7 +16,7 @@ export const Settings = ({ tab = 'models' }) => { const at = WAS[tab] || tab; co
 const ACCESS = { open: 'No account needed', login: 'Sign in', token: 'Token' };
 function Mcp() {
   const mine = useLoad('connectors'); const cat = useLoad('catalog'); const [own, setOwn] = useState(null); const [q, setQ] = useState('');
-  useEffect(() => { const r = location.search.slice(1); if (r) { tell(r === 'connected' ? 'Connected' : 'Signing in did not work. Try again.'); history.replaceState(history.state, '', location.pathname); } }, []);
+  useEffect(() => { const r = location.search.slice(1); if (r) { r === 'connected' ? tell('Connected') : complain('Signing in did not work. Try again.'); history.replaceState(history.state, '', location.pathname); } }, []);
   const add = async (b) => { const r = await post('connectors', b); if (r.signIn) location.href = r.signIn; else { await mine.reload(); setOwn(null); tell('Connected'); } };
   const change = (x, b) => attempt(async () => { await patch(`connectors/${x.id}`, b); await mine.reload(); });
   return <><Loaded of={both(mine, cat)} rows={5} title end page>{([l, c]) => { const left = c.connectors.filter((x) => !l.some((m) => m.url === x.url)); const hit = left.filter((x) => `${x.name} ${x.about}`.toLowerCase().includes(q.trim().toLowerCase())); return <>

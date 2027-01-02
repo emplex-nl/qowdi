@@ -1,11 +1,10 @@
-import { ConfigProvider } from '@lobehub/ui';
-import { Toaster } from '@yusufceng1z/ding-react';
+import { ConfigProvider, ToastHost } from '@lobehub/ui';
 import { motion } from 'motion/react';
 import { lazy, StrictMode, Suspense, useEffect, useState } from 'react';
 import { Update } from './Update.jsx';
 import { createRoot } from 'react-dom/client';
 import './app.css';
-import { agentOf, choose, follow, get, go, last, loadMe, paint, post, startEvents, store, useLoad, useMode, useRoute, useStore } from './lib.js';
+import { agentOf, choose, follow, get, go, last, loadMe, paint, post, startEvents, store, useLoad, useMedia, useMode, useRoute, useStore } from './lib.js';
 import { Btn, Field, Form, Icon, IconButton, Modes, More, Page, Slide, Trouble } from './ui.jsx';
 import { ThreadMenu, Where } from './Threads.jsx';
 import { AgentList, newsOf } from './AgentList.jsx';
@@ -24,6 +23,8 @@ import { nameOf, usual } from './providers.jsx';
 import { Me } from './Avatar.jsx';
 import { Apps } from './Apps.jsx';
 import { Settings, signOut } from './Settings.jsx';
+// Passing messages: in the corner, and on a phone at the top, where neither the keyboard nor your thumb is
+const Toasts = () => { const small = useMedia('(max-width: 820px)'); return <ToastHost position={small ? 'top' : 'bottom-right'} swipeDirection={small ? ['up', 'left', 'right'] : ['down', 'right']} />; };
 const Welcome = lazy(() => import('./Welcome.jsx').then((m) => ({ default: m.Welcome })));
 const Pictures = lazy(() => import('./studio/Studio.jsx').then((m) => ({ default: m.Pictures })));
 const Calendar = lazy(() => import('./Calendar.jsx').then((m) => ({ default: m.Calendar })));
@@ -90,10 +91,10 @@ function App() {
     <Slide title="Qowdi"><Side path={path} drawer /></Slide>{palette && <Palette />}</div>;
 }
 function Root() {
-  const { me, door, theme } = useStore((s) => s); const [error, setError] = useState(null);
+  const { me, door } = useStore((s) => s); const [error, setError] = useState(null);
   const start = () => { setError(null); get('hello').then((h) => h.ready ? loadMe().catch((e) => { if (e.status !== 401) throw e; }) : store.set({ me: null, door: h.setup ? 'new' : 'wait' })).catch(setError); };
   useEffect(start, []); useEffect(() => { document.addEventListener('click', follow); return () => document.removeEventListener('click', follow); }, []);
-  return <ConfigProvider motion={motion} enableCustomFonts={false}>{error ? <main className="page"><div className="col"><h1>Qowdi</h1><Trouble error={error} retry={start} /></div></main> : me === undefined ? null : me ? me.status.welcome ? <Suspense fallback={null}><Welcome /></Suspense> : <App /> : <Door key={door} mode={door} />}<Toaster position="top-center" theme={theme} /></ConfigProvider>;
+  return <ConfigProvider motion={motion} enableCustomFonts={false}>{error ? <main className="page"><div className="col"><h1>Qowdi</h1><Trouble error={error} retry={start} /></div></main> : me === undefined ? null : me ? me.status.welcome ? <Suspense fallback={null}><Welcome /></Suspense> : <App /> : <Door key={door} mode={door} />}<Toasts /></ConfigProvider>;
 }
 paint();
 createRoot(document.getElementById('root')).render(<StrictMode><Root /></StrictMode>);
