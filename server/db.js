@@ -56,8 +56,8 @@ add('feed', [['need', 'INTEGER NOT NULL DEFAULT 0'], ['schedule_id', "TEXT NOT N
 // Agents take initiative now. Switched on once for the ones that were there; who turns it off again keeps it off.
 if (!sqlite.prepare("SELECT 1 FROM kv WHERE key='initiative'").get()) { sqlite.prepare('UPDATE agents SET proactive=1,checked=? WHERE plain=0').run(Date.now()); sqlite.exec("INSERT INTO kv(key,value) VALUES('initiative','1')"); }
 add('mails', [['size', 'INTEGER NOT NULL DEFAULT 0']]);
-// The themes someone chose, for the next device they sign in on, and the name of the file with their picture.
-add('users', [['look', "TEXT NOT NULL DEFAULT ''"], ['avatar', "TEXT NOT NULL DEFAULT ''"], ['folders', "TEXT NOT NULL DEFAULT '[]'"]]);
+// The themes someone chose, for the next device they sign in on, the name of the file with their picture, and the style new avatars are made in.
+add('users', [['look', "TEXT NOT NULL DEFAULT ''"], ['avatar', "TEXT NOT NULL DEFAULT ''"], ['faces', "TEXT NOT NULL DEFAULT 'lobe'"], ['folders', "TEXT NOT NULL DEFAULT '[]'"]]);
 sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS one_plain ON agents(user_id) WHERE plain=1');
 // What an agent remembers (memory.js). `n` is a number of our own for the word index, because a copy of the database may number its rows anew.
 add('memories', [['n', 'INTEGER'], ['kind', "TEXT NOT NULL DEFAULT ''"], ['subject', "TEXT NOT NULL DEFAULT ''"], ['importance', 'INTEGER NOT NULL DEFAULT 2'], ['pinned', 'INTEGER NOT NULL DEFAULT 0'], ['source', "TEXT NOT NULL DEFAULT ''"], ['used', 'INTEGER'], ['uses', 'INTEGER NOT NULL DEFAULT 0'], ['until', 'INTEGER'], ['ended', 'INTEGER'], ['replaced_by', "TEXT NOT NULL DEFAULT ''"], ['vector', 'BLOB'], ['vector_of', "TEXT NOT NULL DEFAULT ''"]]);

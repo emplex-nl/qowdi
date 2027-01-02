@@ -10,7 +10,7 @@ const ROOT = join(import.meta.dirname, '..'); const OUT = join(ROOT, 'build', 'r
 rmSync(OUT, { recursive: true, force: true }); rmSync(join(SET, '..'), { recursive: true, force: true }); mkdirSync(OUT, { recursive: true }); mkdirSync(SET, { recursive: true });
 const programs = readdirSync(join(ROOT, 'build', 'cli')); if (programs.length !== 4 || !existsSync(join(ROOT, 'web', 'dist', 'index.html'))) throw new Error('Run this first, with Go installed: npm run build');
 for (const f of programs) copyFileSync(join(ROOT, 'build', 'cli', f), join(OUT, f));
-for (const f of ['bin', 'server', 'package.json', 'package-lock.json', 'LICENSE', 'README.md', 'build/cli', 'web/dist', 'apple/build/Qowdi.zip', 'apple/build/Qowdi.json']) if (existsSync(join(ROOT, f))) cpSync(join(ROOT, f), join(SET, f), { recursive: true, filter: (p) => !/__pycache__|\.DS_Store/.test(p) });
+for (const f of ['bin', 'server', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD-PARTY.md', 'README.md', 'build/cli', 'web/dist', 'apple/build/Qowdi.zip', 'apple/build/Qowdi.json']) if (existsSync(join(ROOT, f))) cpSync(join(ROOT, f), join(SET, f), { recursive: true, filter: (p) => !/__pycache__|\.DS_Store/.test(p) });
 // The Mac app for everybody carries no name: a developer certificate holds the name of its owner.
 if (existsSync(join(SET, 'apple'))) {
   const zip = join(SET, 'apple/build/Qowdi.zip'); const work = mkdtempSync(join(tmpdir(), 'qowdi-')); const app = join(work, 'Qowdi.app'); const run = (...a) => execFileSync(a[0], a.slice(1), { stdio: ['ignore', 'ignore', 'inherit'] });

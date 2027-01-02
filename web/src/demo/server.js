@@ -83,11 +83,11 @@ const terminals = new Map();
 // The garden: made-up agents, kept until you reload
 let plot = { rev: 0, state: null }; const grow = (state) => { plot = { rev: plot.rev + 1, state }; emit('changed', { what: 'garden', rev: plot.rev }); return { rev: plot.rev }; }; const DOES = { Robin: 'research', Vera: 'write', Otto: 'code', Pepper: 'plan' };
 const gardenLife = () => agents.map((a) => { const mine = d.threads.filter((t) => t.thread.agentId === a.id).sort((x, y) => y.thread.updated - x.thread.updated); const asks = mine.find((t) => t.approvals.length); const busy = mine.find((t) => t.thread.busy); const t = (asks || busy || mine[0])?.thread; const plans = d.schedules.filter((x) => x.agentId === a.id && x.enabled);
-  return { id: a.id, name: a.name, shape: a.look.shape, color: a.look.color, waiting: !!asks, busy: busy ? DOES[a.name] || 'work' : '', unread: d.feed.filter((f) => f.agentId === a.id && !f.seen).length, goals: d.goals.filter((g) => g.agentId === a.id && g.status === 'working').length, plans: plans.length, next: Math.min(...plans.map((p) => p.next || Infinity), 8e12) % 8e12, worked: mine.length * 14, open: t ? `/${t.kind === 'code' ? 'code' : 'chat'}/${t.id}` : `/chat/new/${a.id}` }; });
+  return { id: a.id, name: a.name, shape: a.look.shape, color: a.look.color, ...(a.look.kind && { look: a.look }), waiting: !!asks, busy: busy ? DOES[a.name] || 'work' : '', unread: d.feed.filter((f) => f.agentId === a.id && !f.seen).length, goals: d.goals.filter((g) => g.agentId === a.id && g.status === 'working').length, plans: plans.length, next: Math.min(...plans.map((p) => p.next || Infinity), 8e12) % 8e12, worked: mine.length * 14, open: t ? `/${t.kind === 'code' ? 'code' : 'chat'}/${t.id}` : `/chat/new/${a.id}` }; });
 
 const pages = pagesDemo(d, { emit, fresh, No, agents: () => agents });
 const uploads = new Map();
-let myPicture = ''; const door = { on: false, fingerprint: '', links: [], hosts: [] };
+let myPicture = ''; let faces = 'lobe'; const TEAPOT = { version: 1, id: 'teapot', name: 'Teapot', body: { path: 'M50 14C55 14 58 17 58 21C58 23 57 25 56 26C70 29 78 41 78 56C78 74 66 85 50 85C34 85 22 74 22 56C22 41 30 29 44 26C43 25 42 23 42 21C42 17 45 14 50 14ZM26 52C19 50 17 44 15 39C14 36 9 37 9 41C10 52 15 64 28 70ZM74 36C85 33 92 41 92 52C92 64 84 72 73 72L74 64C80 64 85 59 85 52C85 46 81 42 75 44Z' }, eyes: { x: 50, y: 53, spacing: 17, scale: 1.15 } }; const door = { on: false, fingerprint: '', links: [], hosts: [] };
 const routes = {
   'POST avatar'(b) { URL.revokeObjectURL(myPicture); myPicture = URL.createObjectURL(b); changed('status'); return { avatar: myPicture }; }, 'DELETE avatar'() { URL.revokeObjectURL(myPicture); myPicture = ''; changed('status'); return { avatar: '' }; },
   ...pages.routes,
@@ -98,8 +98,8 @@ const routes = {
   'GET hello': () => ({ name: 'qowdi', ready: true, setup: false }),
   'GET parts': () => ({ memoryGB: 24, freeGB: 210, keepFreeGB: 20, local: true, work: null, parts: [{ id: 'chat', kind: 'chat', title: 'Chat', name: 'Gemma 4 26B', gb: 15.5, ready: true }] }),
   'GET plugins': () => PLUGINS.map((p) => ({ ...p, on: settings.plugins.includes(p.id) })), 'PATCH plugins/:id'(b, q, id) { settings.plugins = [...settings.plugins.filter((x) => x !== id), ...(b.on ? [id] : [])]; changed('status'); return { ok: true }; },
-  'GET me': () => ({ user: { name: 'Sam', email: 'sam@example.com', avatar: myPicture }, agents, folders, plain: d.plain, status: settings, unseen: d.feed.filter((f) => !f.seen).length, needs: waiting().length + d.goals.filter((g) => g.status === 'blocked').length }),
-  'PATCH me': (b) => b.look ? {} : only('Your name stays Sam.'), 'POST sign-out': () => { location.href = HOME; return {}; }, 'POST password': () => only('There is no password here.'),
+  'GET me': () => ({ user: { name: 'Sam', email: 'sam@example.com', avatar: myPicture, faces }, agents, folders, plain: d.plain, status: settings, unseen: d.feed.filter((f) => !f.seen).length, needs: waiting().length + d.goals.filter((g) => g.status === 'blocked').length }),
+  'PATCH me': (b) => b.faces ? (faces = b.faces, {}) : b.look ? {} : only('Your name stays Sam.'), 'POST sign-out': () => { location.href = HOME; return {}; }, 'POST password': () => only('There is no password here.'),
   'GET threads': (b, q) => views((t) => q.get('kind') === 'all' || t.kind === (q.get('kind') || 'chat')).filter((t) => !t.automation && !t.page && t.kind !== 'goal'),
   'GET news': () => d.threads.filter((t) => !t.thread.automation).map((t) => ({ id: t.thread.id, kind: t.thread.kind, agentId: t.thread.agentId, project: t.thread.project, page: t.thread.page || undefined, updated: t.thread.updated, state: t.approvals.length ? 'needs' : t.thread.busy ? 'working' : t.thread.news || '' })).filter((x) => x.state).sort((a, b) => b.updated - a.updated),
   'POST threads/:id/seen'(b, q, id) { threadOf(id).thread.news = ''; changed('news', id); return { ok: true }; },
@@ -129,7 +129,9 @@ const routes = {
   'POST agents/:id/memories'(b, q, id) { const l = d.memories[id] ||= []; const text = String(b.text || '').trim(); if (!text) throw new No(400, 'Write something to remember.'); const was = l.find((m) => m.text.toLowerCase() === text.toLowerCase()); if (was) return { ok: true, id: was.id, known: true }; const m = { id: fresh('m'), text, kind: 'fact', subject: '', pinned: false, until: null, over: false, created: Date.now(), from: null, before: [] }; l.unshift(m); changed('memories'); return { ok: true, id: m.id, known: false }; },
   'PATCH memories/:id'(b, q, id) { const m = factOf(id); if (b.undo) { const was = m.before.shift(); if (was) Object.assign(m, { text: was.text, from: null }); } else { if (b.text !== undefined) m.text = b.text.trim(); if (b.kind) m.kind = b.kind; if (b.pinned !== undefined) m.pinned = !!b.pinned; } changed('memories'); return m; },
   'DELETE memories/:id'(b, q, id) { factOf(id); for (const k in d.memories) d.memories[k] = d.memories[k].filter((m) => m.id !== id); changed('memories'); return {}; },
-  'POST agents'(b) { const a = { ...d.plain, plain: undefined, ...b, look: { shape: 'robot', color: 'blue', ...b.look }, id: fresh('a') }; agents = [...agents, a]; changed('agents'); return a; },
+  // A drawing that was made before: nothing here runs a model
+  async 'POST faces/draw'(b) { await wait(1200); return { avatar: TEAPOT }; },
+  'POST agents'(b) { const a = { ...d.plain, plain: undefined, ...b, look: { shape: 'robot', color: 'geekblue', ...b.look }, id: fresh('a') }; agents = [...agents, a]; changed('agents'); return a; },
   'PUT agents/order'(b) { folders = b.folders; const was = agents; agents = b.agents.map(({ id, folder }) => ({ ...was.find((a) => a.id === id), folder })); changed('agents'); return { folders }; },
   'PATCH agents/:id'(b, q, id) { agents = agents.map((a) => a.id === id ? { ...a, ...b } : a); changed('agents'); return agents.find((a) => a.id === id); },
   'DELETE agents/:id'(b, q, id) { agents = agents.filter((a) => a.id !== id); changed('agents'); return {}; },

@@ -10,7 +10,7 @@ You chat with it, call it, let it browse, have it make pictures, give it work fo
 
 ## What it does
 
-- **Companions.** Make agents with a name, a face, a voice and a job. They remember what matters and find it when it fits your message. You can read, change and delete every memory.
+- **Companions.** Make agents with a name, a face, a voice and a job. Choose the style of their faces in Settings, Appearance: Lobe, OpenBot or Advanced, where you can also have your own drawn. They remember what matters and find it when it fits your message. You can read, change and delete every memory.
 - **Voice.** Call an agent and interrupt it when you like, or let it read an answer aloud.
 - **A browser next to the chat.** A link in any chat opens beside it, in a browser of your own: click, type, scroll and use tabs as you are used to. Agents look things up in their own browser. You can take over, for example to sign in. On a Mac they read in [Lightpanda](https://github.com/lightpanda-io/browser), a small browser that needs far less memory, and switch to Chromium when a page needs more.
 - **Pictures.** Describe one and choose the model, shape and details it offers. Change a picture with words, or brush over just one part. Extend, enlarge, crop and adjust it. Every version stays. Codex can make and change pictures too, with your own ChatGPT sign-in and without an API key.
@@ -188,7 +188,7 @@ npm run check    # tests, build and a scan for secrets
 npm run release  # everything a release needs, in build/release
 ```
 
-[docs/how-it-works.md](docs/how-it-works.md) explains the parts. MIT licence.
+[docs/how-it-works.md](docs/how-it-works.md) explains the parts. MIT licence. [THIRD-PARTY.md](THIRD-PARTY.md) names the work of others in the code.
 
 The themes use the palettes of Tokyo Night (Apache 2.0) and Catppuccin, Material Theme, Nord, Gruvbox, Rosé Pine, Dracula, Solarized, GitHub Primer, Everforest, Kanagawa, Atom One, Night Owl and Flexoki (MIT), with some tones made darker or lighter so text stays readable.
 

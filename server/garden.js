@@ -1,11 +1,14 @@
 // The garden: one small saved game per user, and how the agents are doing. What is said in a chat never comes near it: only a name, a look and a kind of state leave this file.
 import { doing, busyThreads } from './agent.js';
+import { cleanLook } from './agents.js';
 import { emit } from './bus.js';
 import { all, get, parse, run } from './db.js';
 import { fail } from './fail.js';
 import { hasPlugin } from './plugins.js';
 
 export const VERSION = 1, MOST = 48_000; const key = (userId) => `garden:${userId}`;
+// What another kind of face is drawn from, and nothing else of it
+const faceOf = (l) => { const { about, portrait, ...face } = cleanLook(l); return face; };
 const obj = (v) => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
 const int = (v, max, min = 0) => Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : min;
 const word = (v) => typeof v === 'string' && /^[a-z][a-z0-9]{0,11}$/.test(v) ? v : ''; const day = (v) => /^\d{4}-\d\d-\d\d$/.test(v) ? v : '';
@@ -37,7 +40,7 @@ export function lifeOf(userId) {
   const news = per('SELECT agent_id, COUNT(*) n FROM feed WHERE user_id=? AND seen=0 GROUP BY agent_id'); const goals = per("SELECT agent_id, COUNT(*) n FROM goals WHERE user_id=? AND status='working' GROUP BY agent_id");
   const plans = per('SELECT agent_id, COUNT(*) n, MIN(next) next FROM schedules WHERE user_id=? AND enabled=1 GROUP BY agent_id'); const worked = per("SELECT t.agent_id, COUNT(*) n FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.user_id=? AND m.role='user' GROUP BY t.agent_id");
   return agentsOf(userId).map((a) => { const l = obj(parse(a.look)); const b = busy.get(a.id); const q = asks.get(a.id); const t = q || (b && { thread_id: b.id, kind: b.kind, automation: b.automation }) || last.get(a.id);
-    return { id: a.id, name: a.name, shape: word(l.shape) || 'lobot', color: word(l.color) || 'geekblue', waiting: !!q, busy: b?.doing || '', unread: news.get(a.id)?.n || 0, goals: goals.get(a.id)?.n || 0, plans: plans.get(a.id)?.n || 0, next: plans.get(a.id)?.next || 0, worked: worked.get(a.id)?.n || 0, open: t ? t.automation ? '/code/automations' : `/${t.kind === 'code' ? 'code' : 'chat'}/${t.thread_id}` : `/chat/new/${a.id}` }; });
+    return { id: a.id, name: a.name, shape: word(l.shape) || 'lobot', color: word(l.color) || 'geekblue', ...(l.kind && { look: faceOf(l) }), waiting: !!q, busy: b?.doing || '', unread: news.get(a.id)?.n || 0, goals: goals.get(a.id)?.n || 0, plans: plans.get(a.id)?.n || 0, next: plans.get(a.id)?.next || 0, worked: worked.get(a.id)?.n || 0, open: t ? t.automation ? '/code/automations' : `/${t.kind === 'code' ? 'code' : 'chat'}/${t.thread_id}` : `/chat/new/${a.id}` }; });
 }
 
 export const gardenApi = {

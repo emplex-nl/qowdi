@@ -8,6 +8,8 @@ import { dropMate, teamApi } from './team.js';
 import { deskState } from './desk.js';
 import { dropFiles, filesApi } from './agentfiles.js';
 import { TRUST, agentFields, cleanLook, createAgent, madeBy } from './agents.js';
+import { facesApi } from './faces.js';
+import { STYLES } from './looks.js';
 import { createKey, createUser, hasUser, openSession, signIn } from './auth.js';
 import * as browser from './browser.js';
 import { emit, emitAll, listen } from './bus.js';
@@ -128,7 +130,7 @@ export const open = {
 // A theme is a short name of our own. The app decides which ones exist, so an older server never loses a newer one.
 const lookOf = ({ mode, light, dark }) => { if (!['light', 'dark', 'system'].includes(mode) || ![light, dark].every((x) => typeof x === 'string' && /^[a-z-]{0,40}$/.test(x))) fail(400, 'This theme does not exist.'); return { mode, light, dark }; };
 export const api = {
-  ...pluginApi, ...memoryApi, ...chooseApi, ...libraryApi, ...veniceApi, ...studioApi, ...calendarApi, ...liveApi, ...postApi, ...avatarApi,
+  ...pluginApi, ...memoryApi, ...chooseApi, ...libraryApi, ...veniceApi, ...studioApi, ...calendarApi, ...liveApi, ...postApi, ...avatarApi, ...facesApi,
   ...taskApi,
   ...filesApi,
   ...boardApi,
@@ -137,12 +139,12 @@ export const api = {
   ...contextApi,
   ...tabsApi, ...gardenApi, ...pagesApi,
   'POST /api/sign-out'(c) { run('DELETE FROM sessions WHERE hash=?', c.user.hash); setCookie(c, ''); c.send(200, { ok: true }); },
-  async 'GET /api/me'(c) { c.send(200, { user: { name: c.user.name, email: c.user.email, avatar: avatarOf(c.user.id), look: parse(get('SELECT look FROM users WHERE id=?', c.user.id).look, null) }, agents: all('SELECT * FROM agents WHERE user_id=? AND plain=0 ORDER BY place,created', c.user.id).map(agentView), folders: foldersOf(c.user.id), plain: agentView(plainOf(c.user.id)), status: await status(c.user.id), unseen: get('SELECT COUNT(*) n FROM feed WHERE user_id=? AND seen=0', c.user.id).n, needs: needs(c.user.id) }); },
+  async 'GET /api/me'(c) { const mine = get('SELECT look,faces FROM users WHERE id=?', c.user.id); c.send(200, { user: { name: c.user.name, email: c.user.email, avatar: avatarOf(c.user.id), look: parse(mine.look, null), faces: mine.faces }, agents: all('SELECT * FROM agents WHERE user_id=? AND plain=0 ORDER BY place,created', c.user.id).map(agentView), folders: foldersOf(c.user.id), plain: agentView(plainOf(c.user.id)), status: await status(c.user.id), unseen: get('SELECT COUNT(*) n FROM feed WHERE user_id=? AND seen=0', c.user.id).n, needs: needs(c.user.id) }); },
   async 'POST /api/password'(c) {
     const b = await c.json(); await signIn(c.user.email, b.current, 'home'); const { checkPassword, hashPassword } = await import('./auth.js'); checkPassword(b.next);
     update('users', c.user.id, { pw: await hashPassword(b.next) }); run('DELETE FROM sessions WHERE user_id=? AND hash<>?', c.user.id, c.user.hash); c.send(200, { ok: true });
   },
-  async 'PATCH /api/me'(c) { const b = await c.json(); if (b.look) { update('users', c.user.id, { look: JSON.stringify(lookOf(b.look)) }); if (b.name === undefined) return c.send(200, { ok: true }); } const name = text(b.name, 80); if (!name) fail(400, 'Enter a name.'); update('users', c.user.id, { name }); c.send(200, { ok: true }); },
+  async 'PATCH /api/me'(c) { const b = await c.json(); if (b.faces !== undefined && !STYLES.includes(b.faces)) fail(400, 'This kind of avatar does not exist.'); if (b.look || b.faces) { update('users', c.user.id, { ...(b.look && { look: JSON.stringify(lookOf(b.look)) }), ...(b.faces && { faces: b.faces }) }); if (b.name === undefined) return c.send(200, { ok: true }); } const name = text(b.name, 80); if (!name) fail(400, 'Enter a name.'); update('users', c.user.id, { name }); c.send(200, { ok: true }); },
   'GET /api/sessions': (c) => c.send(200, all('SELECT hash,label,created,seen FROM sessions WHERE user_id=? ORDER BY seen DESC', c.user.id).map((s) => ({ id: s.hash.slice(0, 16), label: s.label, seen: s.seen, current: s.hash === c.user.hash }))),
   'DELETE /api/sessions/:id'(c) { run('DELETE FROM sessions WHERE user_id=? AND substr(hash,1,16)=?', c.user.id, c.params.id); c.send(200, { ok: true }); },
   'GET /api/events'(c) {

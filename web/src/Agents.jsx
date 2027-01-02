@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { agentOf, call, chatOf, del, get, go, last, patch, post, useLoad, useStore } from './lib.js';
 import { Do, Field, IconButton, Loaded, Page, Sure, Area, Btn, Choices, Choose, Tick } from './ui.jsx';
-import { AgentAvatarPicker } from '@lobehub/ui';
-import { Face, randomLook } from './Face.jsx';
+import { Face, randomLook, styled } from './Face.jsx';
+import { Maker } from './faces/Maker.jsx';
 import { TRUST } from './Chat.jsx';
 import { Mail } from './Mailboxes.jsx';
 import { AgentModels } from './Models.jsx';
@@ -14,8 +14,6 @@ const HELLO = { pl: 'Cześć, tu $. Miło cię poznać.', nl: 'Hoi, ik ben $. Le
 const hello = (name) => (HELLO[navigator.language.slice(0, 2)] || 'Hi, I am $. Nice to meet you.').replace('$', () => name);
 const voiceName = (v) => v.replace(/^[a-z]{2}_/, (p) => ({ af_: 'American, ', am_: 'American, ', bf_: 'British, ', bm_: 'British, ' }[p] || `${p.slice(0, 2).toUpperCase()}, `)).replace(/, (\w)/, (_, c) => `, ${c.toUpperCase()}`).replaceAll('_', ' ');
 
-const Maker = ({ look, set, name }) => <div className="maker"><div className="stage"><span className="figure"><Face look={look} size={128} name={name || 'Your character'} /><IconButton icon="reload" label="Another look" onClick={() => set({ ...look, ...randomLook(), portrait: '' })} /></span></div>
-  <AgentAvatarPicker preview={false} value={{ shape: look.shape, color: look.color }} onChange={(v) => set({ ...look, ...v, portrait: '' })} /></div>;
 function Voice({ value, set, name, use, agentId, listen }) {
   const own = useLoad(use ? `voices?engine=${use.engine}&model=${encodeURIComponent(use.model || '')}` : null); const usual = useStore((s) => s.me.status.voices) || []; const voices = use ? own.data || [] : usual; const player = useRef(); useEffect(() => () => player.current?.pause(), []);
   if (!voices.length) return null;
@@ -23,10 +21,10 @@ function Voice({ value, set, name, use, agentId, listen }) {
 }
 
 export function NewAgent() {
-  const catalog = useLoad('catalog'); const [a, set] = useState(null);
+  const catalog = useLoad('catalog'); const style = useStore((s) => s.me.user.faces); const [a, set] = useState(null);
   if (a) return <Edit agent={a} fresh onBack={() => set(null)} />;
-  return <Page title="New agent" back="/" wide actions={<Btn type="button" main onClick={() => set({ name: '', role: '', instructions: '', voice: '', trust: 'ask', proactive: true, look: randomLook() })}>Start from scratch</Btn>}>
-    <Loaded of={catalog}>{(c) => <div className="cast">{c.agents.map((x) => <button key={x.name} type="button" className="item" onClick={() => set({ voice: '', trust: 'ask', proactive: true, ...x })}><Face look={x.look} size={48} /><span><strong>{x.name}</strong><br /><span className="muted small">{x.role}</span></span></button>)}</div>}</Loaded></Page>;
+  return <Page title="New agent" back="/" wide actions={<Btn type="button" main onClick={() => set({ name: '', role: '', instructions: '', voice: '', trust: 'ask', proactive: true, look: randomLook(style) })}>Start from scratch</Btn>}>
+    <Loaded of={catalog}>{(c) => <div className="cast">{c.agents.map((x) => ({ ...x, look: styled(x.look, style, x.name) })).map((x) => <button key={x.name} type="button" className="item" onClick={() => set({ voice: '', trust: 'ask', proactive: true, ...x })}><Face look={x.look} size={48} /><span><strong>{x.name}</strong><br /><span className="muted small">{x.role}</span></span></button>)}</div>}</Loaded></Page>;
 }
 export function Edit({ agent, fresh, onBack }) {
   const [a, set] = useState(agent); const [gone, setGone] = useState(false); const [withMail, setWithMail] = useState(false); const put = (k) => (e) => set({ ...a, [k]: e.target.value });

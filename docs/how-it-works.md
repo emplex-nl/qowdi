@@ -85,3 +85,5 @@ A picture is a job in the database, so it goes on when you leave the page. After
 ## The design
 
 The companion is the only colour in the room. Everything else uses the system font and plain black, white and grey, so the colour always tells you who you are talking to.
+
+A face is a small description, never a picture or code: a kind, a shape, colours and eyes. The server keeps only what it knows. There are three kinds: Lobe, OpenBot and Advanced. The choice in Settings, Appearance only decides which maker opens, so the agents you have keep their faces. An avatar of your own is drawn by your chat model as one outline and two eyes, and the server checks it before it is kept.

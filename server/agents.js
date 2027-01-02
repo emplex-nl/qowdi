@@ -1,27 +1,41 @@
 // What an agent is made of, with one set of limits for the app and for an agent that makes another one.
+import { validateAvatar } from 'open-bot-avatar';
 import { get, id, insert, now, parse, update } from './db.js';
 import { emit } from './bus.js';
 import { fail } from './fail.js';
 import { newThread } from './agent.js';
 import { voices } from './provider.js';
 import { startTask } from './tasks.js';
+import { BOT_EYES, BOT_SHAPES, DEPTH, FINISHES, HEX, ITEMS, LOBE_HEX, MOODS } from './looks.js';
 
 const text = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 export const TRUST = ['ask', 'edits', 'full'];
 const SHAPES = ['lobot', 'face', 'cloud', 'ghost', 'cat', 'bear', 'bunny', 'frog', 'robot', 'star', 'cookie', 'pudding', 'bowl', 'mug', 'sprout', 'bulb', 'chat', 'book', 'magnifier', 'rocket', 'shield', 'tile', 'hex', 'capsule'];
 const COLORS = ['geekblue', 'red', 'volcano', 'orange', 'green', 'cyan', 'purple', 'magenta', 'gray', 'ink'];
-export function cleanLook(l = {}) {
-  const pick = (v, list) => list.includes(v) ? v : list[0];
+// A drawing of someone's own goes past the engine once: it allows an outline and two eyes, within limits. Later readings take the answer from here.
+const seen = new Map();
+function ownFace(x) { const k = JSON.stringify(x ?? null); let v = seen.get(k); if (!v) { const r = validateAvatar(x); v = r.ok ? { face: r.value } : { why: String(r.errors[0]?.message || r.errors[0]) }; if (seen.size > 300) seen.clear(); if (k.length < 9000) seen.set(k, v); } return v; }
+export function cleanLook(l) {
+  l = l && typeof l === 'object' ? l : {}; const pick = (v, list) => list.includes(v) ? v : list[0]; const hex = (v, usual) => HEX.test(String(v).toLowerCase()) ? String(v).toLowerCase() : usual;
+  const more = { about: text(l.about, 600), portrait: /^[\w-]{12}$/.test(l.portrait || '') ? l.portrait : '' };
+  if (l.kind === 'openbot') return { kind: 'openbot', shape: pick(l.shape, BOT_SHAPES), color: hex(l.color, '#0a0a0c'), eyes: pick(l.eyes, BOT_EYES), ...more };
+  if (l.kind === 'advanced') { const own = l.shape === 'own' ? ownFace(l.own).face : null; const depth = Math.round(Number(l.depth ?? 6)); return { kind: 'advanced', shape: own ? 'own' : pick(l.shape, ITEMS), color: hex(l.color, '#ff6a1a'), eyes: hex(l.eyes, '#1a1a1a'), finish: pick(l.finish, FINISHES), mood: pick(l.mood, MOODS), depth: Number.isFinite(depth) ? Math.min(DEPTH, Math.max(0, depth)) : 6, ...(own && { own }), ...more }; }
   // Agents made before the drawn faces changed had a hue: keep roughly the same colour, and a shape of their own
   if (!l.color && Number.isFinite(l.hue)) l = { ...l, color: ['red', 'orange', 'orange', 'green', 'green', 'cyan', 'cyan', 'geekblue', 'geekblue', 'purple', 'magenta', 'magenta'][Math.floor((((l.hue % 360) + 360) % 360) / 30)], shape: { glasses: 'magnifier', wide: 'face' }[l.eyes] || (l.top === 'ears' ? 'cat' : 'lobot') };
-  return { shape: pick(l.shape, SHAPES), color: pick(l.color, COLORS), about: text(l.about, 600), portrait: /^[\w-]{12}$/.test(l.portrait || '') ? l.portrait : '' };
+  return { shape: pick(l.shape, SHAPES), color: pick(l.color, COLORS), ...more };
+}
+// What comes in from outside is told what is wrong with it, instead of silently getting another face
+function newLook(l) {
+  if (l?.kind && !['lobe', 'openbot', 'advanced'].includes(l.kind)) fail(400, 'This kind of avatar does not exist.');
+  if (l?.kind === 'advanced' && l.shape === 'own') { const { why } = ownFace(l.own); if (why) fail(400, `This avatar cannot be drawn. ${why}`); }
+  return cleanLook(l);
 }
 export const agentFields = (b, partial) => {
   const o = {};
   if (!partial || b.name !== undefined) { o.name = text(b.name, 40); if (!o.name) fail(400, 'Give your agent a name.'); }
   if (b.role !== undefined) o.role = text(b.role, 160);
   if (b.instructions !== undefined) o.instructions = text(b.instructions, 8000);
-  if (b.look !== undefined) o.look = JSON.stringify(cleanLook(b.look));
+  if (b.look !== undefined) o.look = JSON.stringify(newLook(b.look));
   if (b.voice !== undefined) o.voice = text(b.voice, 80);
   if (b.trust !== undefined) o.trust = TRUST.includes(b.trust) ? b.trust : 'ask';
   if (b.proactive !== undefined) { o.proactive = b.proactive ? 1 : 0; if (b.proactive) o.checked = now(); }
@@ -42,7 +56,9 @@ function check(c, a, making) {
   if (making && get('SELECT 1 FROM agents WHERE user_id=? AND plain=0 AND lower(name)=lower(?)', c.agent.user_id, text(a.name, 40))) throw new Error('There is already an agent with that name.');
 }
 const made = (c, a) => get("SELECT * FROM agents WHERE user_id=? AND made_by=? AND (id=? OR lower(name)=lower(?))", c.agent.user_id, c.agent.id, String(a.agent), String(a.agent)) || (() => { throw new Error('You can only change an agent that you made yourself.'); })();
-const fields = (a, old = {}) => ({ ...(a.name !== undefined && { name: a.name }), ...(a.role !== undefined && { role: a.role }), ...(a.instructions !== undefined && { instructions: a.instructions }), ...((a.shape || a.color || !old.id) && { look: { ...parse(old.look), ...(a.shape && { shape: a.shape }), ...(a.color && { color: a.color }) } }), ...(a.voice !== undefined && { voice: a.voice }), ...(a.proactive !== undefined && !old.id && { proactive: a.proactive }) });
+// Agents know the Lobe shapes and colours by name. Another kind of face only changes colour; asked for a shape it becomes a Lobe face.
+const relook = (l, a) => l.kind && !a.shape ? { ...l, color: LOBE_HEX[a.color] || l.color } : { ...l, kind: undefined, ...(a.shape && { shape: a.shape }), ...(a.color && { color: a.color }) };
+const fields = (a, old = {}) => ({ ...(a.name !== undefined && { name: a.name }), ...(a.role !== undefined && { role: a.role }), ...(a.instructions !== undefined && { instructions: a.instructions }), ...((a.shape || a.color || !old.id) && { look: relook(parse(old.look) || {}, a) }), ...(a.voice !== undefined && { voice: a.voice }), ...(a.proactive !== undefined && !old.id && { proactive: a.proactive }) });
 const S = (description, extra) => ({ type: 'string', description, ...extra });
 const PARTS = { name: S('A short first name'), role: S('What it is for, in a few words'), instructions: S('What it should always know, written to it: what it is for, how it works, what it should and should not do, when it should ask, and its tone. Write in the user\'s language'), shape: S('Its face', { enum: SHAPES }), color: S('Its colour', { enum: COLORS }), voice: S('Its voice in calls. Leave out for the usual one') };
 const preview = (row) => ({ name: row.name, role: row.role || '', instructions: row.instructions || '', look: cleanLook(parse(row.look)) });

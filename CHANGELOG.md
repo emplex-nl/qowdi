@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0, 2 January 2027
+
+- **Choose the style of your avatars.** Settings, Appearance has a new part, Avatars: *Lobe*, as you know them, *OpenBot* or *Advanced*. Your agents keep the face they have until you change it yourself, and different styles live side by side.
+- **OpenBot** has 14 shapes, 16 kinds of eyes, and any colour. They blink, look around and show when they work.
+- **Advanced** has more than 20 characters, flat, fluffy or glass, each with its own eyes, mood and depth.
+- **Have your own avatar drawn.** In Advanced, describe it in a few words and your own chat model draws it, or paste the code of an avatar you made elsewhere.
+- The garden shows the new faces too.
+
 ## 1.2.0, 2 January 2027
 
 - **Pages, a new plugin.** Write and keep documents together with your agents. Turn it on under Plugins, and *Pages* appears in the sidebar.
