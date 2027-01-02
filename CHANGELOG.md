@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0, 2 January 2027
+
+- **Pages, a new plugin.** Write and keep documents together with your agents. Turn it on under Plugins, and *Pages* appears in the sidebar.
+- **An editor that saves by itself.** Headings, lists, to-do lists, tables, quotes, code and pictures. Type `/` to add something, or select words to change how they look. What you write is kept as Markdown.
+- **Your agents write along.** Ask in any chat for a letter, a plan or a report, and it becomes a page. Or open the chat next to a page, choose an agent, and ask it to go on, shorten or correct. Select a part to ask about only that.
+- **You see what an agent changed**, in the page and in the chat, and *Undo* takes it back. What you wrote since then stays.
+- **History.** Every page keeps its older versions, with who made them. A deleted page can be brought back for 30 days.
+- Import Markdown and text files, and copy or download a page as Markdown.
+
 ## 1.1.1, 2 January 2027
 
 - **New messages in the corner.** What Qowdi tells you in passing, such as *Copied* or why something did not work, now stands bottom right, and at the top on a phone. Close it or swipe it away. Something that went wrong no longer gets a green tick.

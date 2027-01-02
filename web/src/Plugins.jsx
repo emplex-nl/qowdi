@@ -1,10 +1,10 @@
-import { CalendarDays, Columns3, Gauge, Sprout, Workflow } from 'lucide-react';
+import { CalendarDays, Columns3, FileText, Gauge, Sprout, Workflow } from 'lucide-react';
 import { attempt, loadMe, patch, useLoad, useStore } from './lib.js';
 import { Btn, Do, Loaded, Part } from './ui.jsx';
 import { Missing } from './Install.jsx';
 
 // What the plugins are is known on the server. Here is what they look like, and where they open.
-const LOOK = { mermaid: [Workflow], garden: [Sprout, '/garden'], context: [Gauge], board: [Columns3, '/board'], calendar: [CalendarDays, '/calendar'] };
+const LOOK = { mermaid: [Workflow], garden: [Sprout, '/garden'], context: [Gauge], board: [Columns3, '/board'], calendar: [CalendarDays, '/calendar'], pages: [FileText, '/pages'] };
 export const usePlugin = (id) => useStore((s) => !!s.me?.status.plugins?.includes(id));
 export function Plugins() {
   const of = useLoad('plugins', ['status']); const turn = (p, on) => patch(`plugins/${p.id}`, { on }).then(loadMe).then(of.reload);

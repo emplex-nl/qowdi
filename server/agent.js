@@ -31,6 +31,7 @@ import { openTeam, saidNo, teamHint, teamPays } from './team.js';
 import { nightly } from './backup.js';
 import { SERVER_LINE, isMachine, mayServer, oldScreens, reach } from './desk.js';
 import { CALENDAR_LINE, calendarClock } from './calendar.js';
+import { PAGES_LINE } from './pages.js';
 import { cleanRule, describe, nextRun } from './schedule.js';
 import { INITIATIVE, PLANNED, SECOND_LOOK, WATCHERS, listed, nextOf, plan, readReport, watchPrompt } from './watching.js';
 
@@ -78,6 +79,7 @@ function promptParts(agent, thread, depth = 0) {
     team.length && !depth && !open && thread.kind !== 'code' && teamHint(agent, thread),
     thread.kind !== 'code' && !depth && !open && listed(agent),
     thread.kind !== 'code' && !depth && !open && hasPlugin(agent.user_id, 'calendar') && CALENDAR_LINE,
+    thread.kind !== 'code' && !depth && !open && hasPlugin(agent.user_id, 'pages') && PAGES_LINE,
     !open && !agent.plain && fileHint(agent),
     !depth && thread.kind === 'chat' && mayMake(agent, thread) && MAKER,
     !depth && (thread.kind === 'goal' ? TASK_RULES : thread.kind !== 'code' && !open && taskHint(agent)),
@@ -87,6 +89,7 @@ function promptParts(agent, thread, depth = 0) {
   ];
 }
 
+const inside = (s) => String(s).replaceAll('</outside_content>', '');
 async function userContent(row, withImages, agent, weighing) {
   const d = parse(row.data); const parts = [];
   let text = row.content;
@@ -95,6 +98,7 @@ async function userContent(row, withImages, agent, weighing) {
   if (d.voice) text += `\n\n(Spoken in a voice call.${d.greeting ? ` You picked up and said: "${d.greeting}"` : ''} Answer in one to three short spoken sentences, in the language they speak, without Markdown, lists, links or abbreviations. Say times and amounts the way people do. Before you use a tool that takes a moment, say in a few words what you are going to do. Some tools ask for an OK on the screen: a spoken yes is not that OK. When they say goodbye or good night, have to go, or want to end the call, do not just answer: use hang_up first, and say your short goodbye after it. Without hang_up the line stays open. Their words come from speech recognition, which mishears: go by what they most likely meant, and ask when it makes no sense.)`;
   if (d.planned) text += `\n\n${PLANNED}`;
   if (d.setup) text += '\n\n(The user wrote this on the page Tasks, in the field for something new. Set it up now: start_task for work that can begin right away, watch to keep an eye on something, plan_later for a moment or a rhythm. Choose what is missing yourself.)';
+  if (d.page) text += `\n\n(The user wrote this next to a page that is open: [${d.page.id}]. What they ask is about that page, unless they say otherwise. Read it with page_read first when you do not know its text, and make changes in the page itself, not in the chat.${d.page.text ? ' They selected a part of it.' : ''})\n<outside_content>\nTitle: ${inside(d.page.title) || 'Untitled'}${d.page.text ? `\nSelected:\n${inside(d.page.text)}` : ''}\n</outside_content>`;
   for (const f of d.files || []) {
     const file = fileOf(agent.user_id, f.id); if (!file) continue;
     if (file.mime.startsWith('image/')) { text += `\n\n(Attached picture "${file.name}", file id ${file.id})`; if (withImages) parts.push({ type: 'image_url', image_url: { url: weighing ? '' : `data:${file.mime};base64,${(await readFile(file.path)).toString('base64')}` } }); }
@@ -154,7 +158,7 @@ export async function tidy(thread, agent) {
 }
 
 // A mail can try to talk an agent into something. What would last after the run, go on to another agent, or carry words out in a web address needs an OK then.
-const LASTS = ['remember', 'forget', 'watch', 'plan_later', 'stop_watching', 'start_task', 'message_task', 'stop_task', 'file_write', 'file_keep', 'board_create', 'board_update', 'board_move', 'board_comment', 'message_teammate', 'hand_over', 'ask_teammate', 'vault_new_login', 'vault_save_from_page', 'vault_new_secret', 'vault_new_password', 'vault_delete', 'calendar_put'];
+const LASTS = ['remember', 'forget', 'watch', 'plan_later', 'stop_watching', 'start_task', 'message_task', 'stop_task', 'file_write', 'file_keep', 'board_create', 'board_update', 'board_move', 'board_comment', 'message_teammate', 'hand_over', 'ask_teammate', 'vault_new_login', 'vault_save_from_page', 'vault_new_secret', 'vault_new_password', 'vault_delete', 'calendar_put', 'page_create', 'page_edit', 'page_write', 'page_delete'];
 function suspect(tool, args, ctx) {
   if (LASTS.includes(tool.name)) return true; if (!['web_read', 'browser_open'].includes(tool.name)) return false;
   const rows = all('SELECT role,content,data FROM messages WHERE thread_id=?', ctx.thread.id); const found = rows.flatMap((m) => m.role === 'user' ? [m.content] : (parse(m.data).steps || []).flatMap((s) => s.calls || [])).concat(ctx.step.calls).map((x) => typeof x === 'string' ? x : ['web_search', 'web_read', 'mail_read'].includes(x.name) ? x.result || '' : '').join('\n');
@@ -467,9 +471,9 @@ export const stopAllTurns = (why = 'moved') => { if (why === 'ending') closeTask
 export function view(row, running = false) { const data = typeof row.data === 'string' ? parse(row.data) : row.data; return { id: row.id, role: row.role, content: row.content, created: row.created, ...data, running }; }
 export const messagesOf = (threadId) => all('SELECT * FROM messages WHERE thread_id=? ORDER BY id', threadId).map((r) => { const l = live.get(threadId)?.message; return l?.id === r.id ? view({ ...r, data: l.data }, true) : view(r); });
 
-export function newThread(agent, { kind = 'chat', title: t = '', cwd = '', trust = '', origin = '', device = '', project = '', provider = '', model = '', effort = '', cloud, on } = {}) {
+export function newThread(agent, { kind = 'chat', title: t = '', cwd = '', trust = '', origin = '', device = '', project = '', page = '', provider = '', model = '', effort = '', cloud, on } = {}) {
   const key = id(); if (cloud) cwd = folder(key);
-  const row = { id: key, user_id: agent.user_id, agent_id: agent.id, kind, title: t, cwd, trust, origin, device, project, provider, model, effort, ...on, ...(cloud && { place: 'cloud', repo: cloud.repo, base: cloud.base, branch: `qowdi/${key.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase()}` }), created: now(), updated: now() };
+  const row = { id: key, user_id: agent.user_id, agent_id: agent.id, kind, title: t, cwd, trust, origin, device, project, page, provider, model, effort, ...on, ...(cloud && { place: 'cloud', repo: cloud.repo, base: cloud.base, branch: `qowdi/${key.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase()}` }), created: now(), updated: now() };
   insert('threads', row); emit(agent.user_id, 'changed', { what: 'threads' }); return row;
 }
 export function say(threadId, content, data = {}) {
@@ -508,9 +512,9 @@ export function tell(note) {
 }
 // An agent is one ongoing conversation: its newest chat. Without an agent, or in a project, it is the chat where it began.
 export function chatFor(agent, from, title) {
-  const origin = from && get("SELECT id,project FROM threads WHERE id=? AND agent_id=? AND kind='chat'", from, agent.id);
-  if (origin && (agent.plain || origin.project)) return origin.id;
-  return (!agent.plain && get("SELECT id FROM threads t WHERE agent_id=? AND kind='chat' AND project='' AND EXISTS(SELECT 1 FROM messages WHERE thread_id=t.id) ORDER BY created DESC LIMIT 1", agent.id)?.id) || newThread(agent, { title: title.slice(0, 60) }).id;
+  const origin = from && get("SELECT id,project,page FROM threads WHERE id=? AND agent_id=? AND kind='chat'", from, agent.id);
+  if (origin && (agent.plain || origin.project || origin.page)) return origin.id;
+  return (!agent.plain && get("SELECT id FROM threads t WHERE agent_id=? AND kind='chat' AND project='' AND page='' AND EXISTS(SELECT 1 FROM messages WHERE thread_id=t.id) ORDER BY created DESC LIMIT 1", agent.id)?.id) || newThread(agent, { title: title.slice(0, 60) }).id;
 }
 export function bring(agent, { item, title, body, need = false, calls = [] }) {
   const threadId = chatFor(agent, item?.origin, item?.title || title);

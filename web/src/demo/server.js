@@ -5,6 +5,7 @@ import { calendarRoutes } from './calendar.js';
 import { contextOf } from './context.js';
 import * as d from './data.js';
 import * as post from './mail.js';
+import { pagesDemo } from './pages.js';
 import { workRoutes } from './work.js';
 import { browserDemo } from './browser.js';
 import { studio } from './studio.js';
@@ -38,7 +39,7 @@ async function play(t, script) {
   for (const s of script) {
     if (run.stopped) break; const step = { text: '', calls: [] }; const at = m.steps.push(step) - 1; show();
     if (s.text) for (const part of s.text.match(/\s*\S+/g)) { if (run.stopped) break; step.text += part; emit('delta', { threadId, messageId: m.id, step: at, kind: 'text', text: part }); await settle(s.fast ? 4 : 24); }
-    for (const c of s.calls || []) { if (run.stopped) break; const { ms = 900, ...call } = c; const live = { ...call, status: 'running', files: undefined, item: undefined }; step.calls.push(live); show(); await settle(ms); Object.assign(live, call, run.stopped && { status: 'stopped' }); if (call.item && !call.item.hand && !call.item.type && !run.stopped) { d.schedules.unshift({ ...plan(call), agentId: t.thread.agentId }); changed('schedules'); } show(); }
+    for (const c of s.calls || []) { if (run.stopped) break; const { ms = 900, act, ...call } = c; const live = { ...call, status: 'running', files: undefined, item: undefined }; step.calls.push(live); show(); await settle(ms); if (act && !run.stopped) call.item = act(); Object.assign(live, call, run.stopped && { status: 'stopped' }); if (call.item && !call.item.hand && !call.item.type && !run.stopped) { d.schedules.unshift({ ...plan(call), agentId: t.thread.agentId }); changed('schedules'); } show(); }
   }
   m.running = false; if (run.stopped) m.stopped = true; m.content = m.steps.map((s) => s.text).filter(Boolean).join('\n\n'); t.thread.busy = false; t.thread.updated = Date.now(); t.thread.news = run.stopped ? '' : 'reply'; runs.delete(threadId); show(); changed('threads');
 }
@@ -58,7 +59,7 @@ const PAGE = `<!doctype html>
 </script>`;
 const END = `This is the demo, so there is no model behind it. [Put Qowdi on your own computer](${HOME}/#install) and ask me again.`;
 function answer(t, text) {
-  const q = text.toLowerCase();
+  const q = text.toLowerCase(); const paged = t.thread.kind !== 'code' && settings.plugins.includes('pages') && pages.answer(t, text, END); if (paged) return paged;
   if (t.thread.kind === 'code') return [{ text: 'I would start by reading the project and making a plan.', calls: [d.act('list_files', 'Looked at the project')] }, { text: `In the demo no code is changed. ${END}` }];
   if (/\b(news|today)\b/.test(q)) return [{ calls: [d.act('web_search', 'Searched the news', { args: { query: 'news today' } }), d.act('web_read', 'Read three front pages', { ms: 1200 })] }, { text: `Here you would get five lines, each with a link to where it comes from.\n\n${END}` }];
   if (/\b(draw|picture|image|photo|paint)\b/.test(q)) return [{ calls: [d.act('make_image', 'Made a picture', { ms: 3200, args: { prompt: text }, files: [d.pic('lighthouse')] })] }, { text: `A lighthouse in a storm, drawn by Qowdi on a Mac mini. The demo always shows this one. ${END}` }];
@@ -72,7 +73,7 @@ const SIGNUP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 0 1200 800" 
 // A pretend download that is done in about twenty seconds
 const lib = (told) => { const l = d.library; for (const x of l.downloads) if (x.state === 'on') { x.done = Math.min(x.total, x.done + x.speed * (Date.now() - x.at) / 1000); x.at = Date.now(); x.left = (x.total - x.done) / x.speed; if (x.done === x.total) { l.installed.push({ id: x.id, kind: x.kind, name: x.name, bytes: x.total, active: false, missing: false, ours: true, used: [] }); told = true; } }
   l.downloads = l.downloads.filter((x) => x.done < x.total); settings.library = l.installed.map(({ id, kind, name, active }) => ({ id, kind, name, active })); if (told) changed('status'); return clone(l); };
-const newThread = (b = {}) => { const code = b.kind === 'code'; const t = { thread: { ...clone(d.threads[0].thread), id: fresh('t'), agentId: b.agentId || '', kind: code ? 'code' : 'chat', title: b.title || '', pinned: false, busy: false, app: false, place: code && b.cloud ? 'cloud' : 'local', provider: b.provider || 'local', model: b.model || '', effort: b.effort || '', modelName: b.model || '', ...(b.deviceId && { place: 'device', deviceId: b.deviceId, device: 'MacBook Air', online: true, cwd: b.cwd, folder: b.cwd.replace('/Users/sam', '~') }), repo: b.repo || '', base: b.base || '', branch: b.repo ? 'qowdi/new' : '', project: b.project || '', created: Date.now(), updated: Date.now() }, messages: [], approvals: [] }; d.threads.push(t); changed('threads'); return t; };
+const newThread = (b = {}) => { const code = b.kind === 'code'; const t = { thread: { ...clone(d.threads[0].thread), id: fresh('t'), agentId: b.agentId || '', page: b.page || '', kind: code ? 'code' : 'chat', title: b.title || '', pinned: false, busy: false, app: false, place: code && b.cloud ? 'cloud' : 'local', provider: b.provider || 'local', model: b.model || '', effort: b.effort || '', modelName: b.model || '', ...(b.deviceId && { place: 'device', deviceId: b.deviceId, device: 'MacBook Air', online: true, cwd: b.cwd, folder: b.cwd.replace('/Users/sam', '~') }), repo: b.repo || '', base: b.base || '', branch: b.repo ? 'qowdi/new' : '', project: b.project || '', created: Date.now(), updated: Date.now() }, messages: [], approvals: [] }; d.threads.push(t); changed('threads'); return t; };
 
 const POUR = '/demo/pourover/'; const PARTS = ['app.js', 'index.html', 'recipe.js', 'recipe.test.js', 'style.css']; const textOf = async (p) => (await real(p)).text();
 const sse = (parts) => new Response(new ReadableStream({ async start(c) { const e = new TextEncoder(); for (const p of parts) { await wait(28); c.enqueue(e.encode(`data: ${JSON.stringify(p)}\n\n`)); } c.close(); } }), { headers: { 'Content-Type': 'text/event-stream' } });
@@ -84,10 +85,12 @@ let plot = { rev: 0, state: null }; const grow = (state) => { plot = { rev: plot
 const gardenLife = () => agents.map((a) => { const mine = d.threads.filter((t) => t.thread.agentId === a.id).sort((x, y) => y.thread.updated - x.thread.updated); const asks = mine.find((t) => t.approvals.length); const busy = mine.find((t) => t.thread.busy); const t = (asks || busy || mine[0])?.thread; const plans = d.schedules.filter((x) => x.agentId === a.id && x.enabled);
   return { id: a.id, name: a.name, shape: a.look.shape, color: a.look.color, waiting: !!asks, busy: busy ? DOES[a.name] || 'work' : '', unread: d.feed.filter((f) => f.agentId === a.id && !f.seen).length, goals: d.goals.filter((g) => g.agentId === a.id && g.status === 'working').length, plans: plans.length, next: Math.min(...plans.map((p) => p.next || Infinity), 8e12) % 8e12, worked: mine.length * 14, open: t ? `/${t.kind === 'code' ? 'code' : 'chat'}/${t.id}` : `/chat/new/${a.id}` }; });
 
+const pages = pagesDemo(d, { emit, fresh, No, agents: () => agents });
 const uploads = new Map();
 let myPicture = ''; const door = { on: false, fingerprint: '', links: [], hosts: [] };
 const routes = {
   'POST avatar'(b) { URL.revokeObjectURL(myPicture); myPicture = URL.createObjectURL(b); changed('status'); return { avatar: myPicture }; }, 'DELETE avatar'() { URL.revokeObjectURL(myPicture); myPicture = ''; changed('status'); return { avatar: '' }; },
+  ...pages.routes,
   ...calendarRoutes(d, { changed, fresh, No }),
   ...workRoutes({ No, changed, fresh, only, agents: () => agents }),
   'GET garden': () => plot, 'GET garden/life': () => gardenLife(), 'DELETE garden': () => grow(null),
@@ -97,8 +100,8 @@ const routes = {
   'GET plugins': () => PLUGINS.map((p) => ({ ...p, on: settings.plugins.includes(p.id) })), 'PATCH plugins/:id'(b, q, id) { settings.plugins = [...settings.plugins.filter((x) => x !== id), ...(b.on ? [id] : [])]; changed('status'); return { ok: true }; },
   'GET me': () => ({ user: { name: 'Sam', email: 'sam@example.com', avatar: myPicture }, agents, folders, plain: d.plain, status: settings, unseen: d.feed.filter((f) => !f.seen).length, needs: waiting().length + d.goals.filter((g) => g.status === 'blocked').length }),
   'PATCH me': (b) => b.look ? {} : only('Your name stays Sam.'), 'POST sign-out': () => { location.href = HOME; return {}; }, 'POST password': () => only('There is no password here.'),
-  'GET threads': (b, q) => views((t) => q.get('kind') === 'all' || t.kind === (q.get('kind') || 'chat')).filter((t) => !t.automation && t.kind !== 'goal'),
-  'GET news': () => d.threads.filter((t) => !t.thread.automation).map((t) => ({ id: t.thread.id, kind: t.thread.kind, agentId: t.thread.agentId, project: t.thread.project, updated: t.thread.updated, state: t.approvals.length ? 'needs' : t.thread.busy ? 'working' : t.thread.news || '' })).filter((x) => x.state).sort((a, b) => b.updated - a.updated),
+  'GET threads': (b, q) => views((t) => q.get('kind') === 'all' || t.kind === (q.get('kind') || 'chat')).filter((t) => !t.automation && !t.page && t.kind !== 'goal'),
+  'GET news': () => d.threads.filter((t) => !t.thread.automation).map((t) => ({ id: t.thread.id, kind: t.thread.kind, agentId: t.thread.agentId, project: t.thread.project, page: t.thread.page || undefined, updated: t.thread.updated, state: t.approvals.length ? 'needs' : t.thread.busy ? 'working' : t.thread.news || '' })).filter((x) => x.state).sort((a, b) => b.updated - a.updated),
   'POST threads/:id/seen'(b, q, id) { threadOf(id).thread.news = ''; changed('news', id); return { ok: true }; },
   'POST threads': (b) => newThread(b).thread,
   'GET threads/:id': (b, q, id) => clone(threadOf(id)),
@@ -116,7 +119,7 @@ const routes = {
     const t = d.threads.find((x) => x.approvals.some((a) => a.id === id)); if (!t) return {}; t.approvals = []; const m = t.messages.at(-1); const c = m.steps.at(-1).calls.at(-1); c.status = b.answer === 'no' ? 'declined' : 'done'; m.running = false; m.steps.push({ text: b.answer === 'no' ? 'Fine, I leave your calendar alone.' : 'Done. Dentist on Thursday at 9:30, standup at 11:00. Everybody in the standup got the new time.' }); m.content = m.steps.map((s) => s.text).join('\n\n'); t.thread.busy = false;
     emit('message', { threadId: t.thread.id, message: clone(m) }); emit('approval', { threadId: t.thread.id }); changed('threads'); changed('feed'); return {};
   },
-  'GET agents/:id/chat'(b, q, id) { const l = d.threads.filter((t) => t.thread.agentId === id && !['code', 'goal'].includes(t.thread.kind) && !t.thread.project).sort((x, y) => x.thread.created - y.thread.created); const until = q.get('until'); const before = q.get('before'); const to = before ? l.findIndex((t) => t.thread.id === before) : until ? l.findIndex((t) => t.thread.id === until) + 1 : l.length; return { latest: l.at(-1)?.thread.id || '', more: false, chats: clone(l.slice(0, Math.max(0, to))) }; },
+  'GET agents/:id/chat'(b, q, id) { const l = d.threads.filter((t) => t.thread.agentId === id && !['code', 'goal'].includes(t.thread.kind) && !t.thread.page && !t.thread.project).sort((x, y) => x.thread.created - y.thread.created); const until = q.get('until'); const before = q.get('before'); const to = before ? l.findIndex((t) => t.thread.id === before) : until ? l.findIndex((t) => t.thread.id === until) + 1 : l.length; return { latest: l.at(-1)?.thread.id || '', more: false, chats: clone(l.slice(0, Math.max(0, to))) }; },
   'GET browser/:id/frame': (b, q, id) => id === 'pepper' ? new Response(new Blob([SIGNUP], { type: 'image/svg+xml' }), { headers: { 'X-Page': encodeURIComponent('https://thymebook.example/join') } }) : only('This agent has no page open.'),
   'GET agents/:id/vault': (b, q, id) => d.vault[id] || [],
   'POST agents/:id/vault'(b, q, id) { const v = { id: `v${Date.now()}`, kind: b.kind, name: b.name || b.site || 'Card', site: b.site || '', hint: b.kind === 'login' ? b.username || '' : b.kind === 'card' ? `•••• ${String(b.number).slice(-4)}` : '', code: !!b.otp, created: Date.now() }; (d.vault[id] ||= []).push(v); changed('vault'); return v; },

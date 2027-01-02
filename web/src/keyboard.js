@@ -13,7 +13,7 @@ if (IOS) { const m = document.querySelector('meta[name=viewport]'); if (m) m.con
 const tall = () => (PHONE && navigator.standalone && innerWidth === screen.width && screen.height - innerHeight < 80 && inset() > 0 ? screen.height : 0);
 const inset = () => { const e = document.createElement('i'); e.style.cssText = 'position:fixed;visibility:hidden;height:env(safe-area-inset-top)'; document.body.append(e); const h = e.offsetHeight; e.remove(); return h; };
 const TYPES = /^(text|search|email|password|url|tel|number|)$/;
-const types = (e) => !!e && !e.disabled && (e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && TYPES.test(e.type)));
+const types = (e) => !!e && !e.disabled && (e.isContentEditable || e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && TYPES.test(e.type)));
 
 export function useKeyboardViewport() {
   useEffect(() => {

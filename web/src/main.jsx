@@ -29,6 +29,7 @@ const Welcome = lazy(() => import('./Welcome.jsx').then((m) => ({ default: m.Wel
 const Pictures = lazy(() => import('./studio/Studio.jsx').then((m) => ({ default: m.Pictures })));
 const Calendar = lazy(() => import('./Calendar.jsx').then((m) => ({ default: m.Calendar })));
 const Garden = lazy(() => import('./Garden.jsx').then((m) => ({ default: m.Garden })));
+const Pages = lazy(() => import('./pages/Pages.jsx').then((m) => ({ default: m.Pages })));
 const Board = lazy(() => import('./Board.jsx').then((m) => ({ default: m.Board })));
 const Platform = lazy(() => import('./Platform.jsx').then((m) => ({ default: m.Platform })));
 
@@ -43,7 +44,7 @@ function Door({ mode }) {
   </main>;
 }
 
-const NAV = [['/tasks', 'Tasks', 'tasks'], ['/projects', 'Projects', 'folder'], ['/pictures', 'Pictures', 'pictures'], ['/garden', 'Garden', 'garden', 'garden'], ['/board', 'Board', 'board', 'board'], ['/calendar', 'Calendar', 'calendar', 'calendar']];
+const NAV = [['/tasks', 'Tasks', 'tasks'], ['/projects', 'Projects', 'folder'], ['/pages', 'Pages', 'file', 'pages'], ['/pictures', 'Pictures', 'pictures'], ['/garden', 'Garden', 'garden', 'garden'], ['/board', 'Board', 'board', 'board'], ['/calendar', 'Calendar', 'calendar', 'calendar']];
 const KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 const navOf = (me) => NAV.filter(([, , , plugin]) => !plugin || me.status.plugins?.includes(plugin));
 const Waiting = ({ me }) => me.needs ? <span className="count" aria-label={`${me.needs} ${me.needs === 1 ? 'needs' : 'need'} you`}>{me.needs}</span> : !!me.unseen && <span className="dot" role="img" aria-label="New" />;
@@ -80,12 +81,12 @@ function App() {
   useEffect(() => startEvents(), []); useNewsroom(); const waiting = calls(useNews()); useKeyboardViewport(); useEffect(() => store.set({ menu: false }), [path]); useEffect(() => { localStorage.folded = folded ? '1' : ''; }, [folded]);
   // The Mac menus and notifications ask for a page this way.
   useEffect(() => { const f = ({ detail }) => { if (typeof detail === 'string' && detail.startsWith('/')) go(detail === '/chat/new' ? '/' : detail); }; addEventListener('qowdi:go', f); return () => removeEventListener('qowdi:go', f); }, []);
-  useEffect(() => { const f = (e) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); store.set({ palette: !store.get().palette }); } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, []);
-  useEffect(() => { const names = { tasks: 'Tasks', apps: 'Get the app', code: 'Code', pictures: 'Pictures', garden: 'Garden', board: 'Board', calendar: 'Calendar', projects: 'Projects', platform: 'API', settings: 'Settings' }; document.title = `${waiting ? `(${waiting}) ` : ''}${names[one] ? `${names[one]} · Qowdi` : 'Qowdi'}`; }, [one, waiting]);
+  useEffect(() => { const f = (e) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && !e.defaultPrevented && e.key.toLowerCase() === 'k') { e.preventDefault(); store.set({ palette: !store.get().palette }); } }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, []);
+  useEffect(() => { const names = { tasks: 'Tasks', apps: 'Get the app', code: 'Code', pictures: 'Pictures', garden: 'Garden', board: 'Board', calendar: 'Calendar', pages: 'Pages', projects: 'Projects', platform: 'API', settings: 'Settings' }; document.title = `${waiting ? `(${waiting}) ` : ''}${names[one] ? `${names[one]} · Qowdi` : 'Qowdi'}`; }, [one, waiting]);
   // The old addresses still work, also from older notifications
   useEffect(() => { if (one === 'activity' || one === 'watching') go(`/tasks${path.slice(one.length + 1)}`, { replace: true }); }, [one, path]);
   // One chat screen for every chat: the message field stays put when a new chat gets its address.
-  const screen = !one || one === 'chat' ? <Chat key="chat" id={two === 'new' ? undefined : two} agentId={two === 'new' ? three : undefined} /> : one === 'agent' ? two === 'new' ? <NewAgent /> : <Agent id={two} /> : ['tasks', 'watching', 'activity'].includes(one) ? <Tasks key={two === 'agent' ? three : ''} id={two === 'agent' || two === 'talk' ? undefined : two} of={two === 'agent' ? three : undefined} talk={two === 'talk' ? three : undefined} /> : one === 'code' && two === 'automations' ? <Automations id={three} /> : one === 'code' ? <Code key="code" id={two} /> : one === 'projects' ? two ? <Project key={two} id={two} /> : <Projects /> : one === 'pictures' ? <Pictures id={two} /> : one === 'calendar' ? <Calendar view={two} day={three} /> : one === 'garden' ? <Garden /> : one === 'board' ? <Board id={two} /> : one === 'apps' ? <Apps /> : one === 'platform' ? <Platform tab={two} /> : one === 'settings' ? <Settings tab={two} /> : <Page title="Page not found"><p><a href="/">Back to chat</a></p></Page>;
+  const screen = !one || one === 'chat' ? <Chat key="chat" id={two === 'new' ? undefined : two} agentId={two === 'new' ? three : undefined} /> : one === 'agent' ? two === 'new' ? <NewAgent /> : <Agent id={two} /> : ['tasks', 'watching', 'activity'].includes(one) ? <Tasks key={two === 'agent' ? three : ''} id={two === 'agent' || two === 'talk' ? undefined : two} of={two === 'agent' ? three : undefined} talk={two === 'talk' ? three : undefined} /> : one === 'code' && two === 'automations' ? <Automations id={three} /> : one === 'code' ? <Code key="code" id={two} /> : one === 'projects' ? two ? <Project key={two} id={two} /> : <Projects /> : one === 'pictures' ? <Pictures id={two} /> : one === 'calendar' ? <Calendar view={two} day={three} /> : one === 'pages' ? <Pages id={two} /> : one === 'garden' ? <Garden /> : one === 'board' ? <Board id={two} /> : one === 'apps' ? <Apps /> : one === 'platform' ? <Platform tab={two} /> : one === 'settings' ? <Settings tab={two} /> : <Page title="Page not found"><p><a href="/">Back to chat</a></p></Page>;
   if (one === 'platform') return <><Suspense fallback={null}><Platform tab={two} /></Suspense>{palette && <Palette />}</>;
   return <div className={`app ${folded ? 'folded' : ''}`}><aside className="side">{folded ? <Rail path={path} /> : <Side path={path} />}</aside><div className="view">{call && <Call key={call.at} {...call} />}<Suspense fallback={<main className="page" aria-busy="true" />}>{screen}</Suspense></div>
     <Slide title="Qowdi"><Side path={path} drawer /></Slide>{palette && <Palette />}</div>;

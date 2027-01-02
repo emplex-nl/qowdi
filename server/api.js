@@ -46,6 +46,7 @@ import { doorApi } from './door.js';
 import { memoryApi } from './memory.js';
 import { newsApi } from './news.js';
 import { gardenApi } from './garden.js';
+import { pageFor, pageNote, pagesApi } from './pages.js';
 import { pluginApi, pluginsOf } from './plugins.js';
 import { calendarApi } from './calendar.js';
 import { closeRoom, tabsApi } from './tabs.js';
@@ -78,7 +79,7 @@ const codeOn = async (t) => { if (t.place === 'device') await reach(t); return h
 const codeNow = (t) => { try { return t.place === 'cloud' ? existsSync(folder(t.id)) ? hands(t, realpathSync(folder(t.id))) : null : hands(t, t.place ? t.cwd : projectPath(t.cwd)); } catch { return null; } };
 const home = (p) => p.replace(homedir(), '~').replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, '~');
 const isPlain = (agentId) => !!get('SELECT 1 FROM agents WHERE id=? AND plain=1', agentId);
-const threadView = (t) => ({ id: t.id, agentId: isPlain(t.agent_id) ? '' : t.agent_id, created: t.created, kind: t.kind, title: t.title, cwd: t.cwd, folder: t.place === 'cloud' ? '' : home(t.cwd), trust: t.trust, origin: t.origin, device: t.device, deviceId: t.device_id, online: online(t), place: t.place || 'local', host, repo: t.repo, base: t.base, branch: t.branch, pr: t.pr, automation: t.automation, ...sessionView(t), project: t.project, pinned: !!t.pinned, updated: t.updated, busy: agentLoop.busy(t.id), app: apps.running(t.id) });
+const threadView = (t) => ({ id: t.id, agentId: isPlain(t.agent_id) ? '' : t.agent_id, created: t.created, kind: t.kind, title: t.title, cwd: t.cwd, folder: t.place === 'cloud' ? '' : home(t.cwd), trust: t.trust, origin: t.origin, device: t.device, deviceId: t.device_id, online: online(t), place: t.place || 'local', host, repo: t.repo, base: t.base, branch: t.branch, pr: t.pr, automation: t.automation, ...sessionView(t), project: t.project, page: t.page, pinned: !!t.pinned, updated: t.updated, busy: agentLoop.busy(t.id), app: apps.running(t.id) });
 // A question of a background task is also asked in the chat it came from.
 const waitingIn = (threadId) => all("SELECT a.id,a.title,a.detail,a.repeatable,CASE WHEN a.thread_id=? THEN '' ELSE a.thread_id END AS task FROM approvals a WHERE (a.thread_id=? OR a.thread_id IN (SELECT thread_id FROM goals WHERE home=?)) AND a.status='waiting' ORDER BY a.created", threadId, threadId, threadId).map((a) => ({ ...a, detail: parse(a.detail) }));
 // Made by hand in the app: the same limits as when an agent does it, with the time given as a rule
@@ -134,7 +135,7 @@ export const api = {
   ...teamApi,
   ...newsApi(agentLoop.busyThreads),
   ...contextApi,
-  ...tabsApi, ...gardenApi,
+  ...tabsApi, ...gardenApi, ...pagesApi,
   'POST /api/sign-out'(c) { run('DELETE FROM sessions WHERE hash=?', c.user.hash); setCookie(c, ''); c.send(200, { ok: true }); },
   async 'GET /api/me'(c) { c.send(200, { user: { name: c.user.name, email: c.user.email, avatar: avatarOf(c.user.id), look: parse(get('SELECT look FROM users WHERE id=?', c.user.id).look, null) }, agents: all('SELECT * FROM agents WHERE user_id=? AND plain=0 ORDER BY place,created', c.user.id).map(agentView), folders: foldersOf(c.user.id), plain: agentView(plainOf(c.user.id)), status: await status(c.user.id), unseen: get('SELECT COUNT(*) n FROM feed WHERE user_id=? AND seen=0', c.user.id).n, needs: needs(c.user.id) }); },
   async 'POST /api/password'(c) {
@@ -176,12 +177,12 @@ export const api = {
   async 'PATCH /api/vault/:id'(c) { c.send(200, vault.change(own('vault', c), await c.json())); },
   'DELETE /api/vault/:id'(c) { vault.remove(own('vault', c)); c.send(200, { ok: true }); },
   'GET /api/agents/:id/chat'(c) {
-    const a = own('agents', c); const list = all("SELECT * FROM threads t WHERE agent_id=? AND kind='chat' AND project='' AND EXISTS(SELECT 1 FROM messages WHERE thread_id=t.id) ORDER BY created DESC", a.id); const at = (key) => list.findIndex((t) => t.id === c.query.get(key));
+    const a = own('agents', c); const list = all("SELECT * FROM threads t WHERE agent_id=? AND kind='chat' AND project='' AND page='' AND EXISTS(SELECT 1 FROM messages WHERE thread_id=t.id) ORDER BY created DESC", a.id); const at = (key) => list.findIndex((t) => t.id === c.query.get(key));
     const from = at('before') + 1; const to = Math.min(list.length, Math.max(from + 4, at('until') + 1)); const waiting = (t) => waitingIn(t.id);
     c.send(200, { latest: list[0]?.id || '', more: to < list.length, chats: list.slice(from, to).reverse().map((t) => ({ thread: threadView(t), messages: agentLoop.messagesOf(t.id), approvals: waiting(t) })) });
   },
-  'GET /api/threads'(c) { const kind = c.query.get('kind') || 'chat'; const agent = c.query.get('agent'); c.send(200, all(`SELECT * FROM threads WHERE user_id=? AND automation='' AND ${kind === 'all' ? "kind IN ('chat','code')" : 'kind=?'} ${agent ? 'AND agent_id=?' : ''} ORDER BY pinned<>'' DESC,updated DESC LIMIT 300`, c.user.id, ...(kind === 'all' ? [] : [kind]), ...(agent ? [agent] : [])).map(threadView)); },
-  async 'POST /api/threads'(c) { const b = await c.json(); const a = agentFor(c, b); const code = b.kind === 'code'; const cloud = code && b.cloud ? cleanTask(b) : undefined; const on = code && !cloud ? await folderOn(c.user.id, text(b.deviceId, 60), typeof b.cwd === 'string' ? b.cwd : '') : undefined; const provider = code ? providerFor(c, text(b.provider, 20), on?.device_id || '') : ''; c.send(200, threadView(agentLoop.newThread(a, { provider, ...(code && sessionModel(provider, b)), kind: code ? 'code' : 'chat', title: text(b.title, 80), ...from(c), ...(on && { device: on.device }), cloud, on, project: !code && b.project ? own('projects', c, text(b.project)).id : '', cwd: on?.cwd || '', trust: !code ? '' : TRUST.includes(b.trust) ? b.trust : c.agent ? '' : config.codeTrust }))); },
+  'GET /api/threads'(c) { const kind = c.query.get('kind') || 'chat'; const agent = c.query.get('agent'); c.send(200, all(`SELECT * FROM threads WHERE user_id=? AND automation='' AND page='' AND ${kind === 'all' ? "kind IN ('chat','code')" : 'kind=?'} ${agent ? 'AND agent_id=?' : ''} ORDER BY pinned<>'' DESC,updated DESC LIMIT 300`, c.user.id, ...(kind === 'all' ? [] : [kind]), ...(agent ? [agent] : [])).map(threadView)); },
+  async 'POST /api/threads'(c) { const b = await c.json(); const a = agentFor(c, b); const code = b.kind === 'code'; const cloud = code && b.cloud ? cleanTask(b) : undefined; const on = code && !cloud ? await folderOn(c.user.id, text(b.deviceId, 60), typeof b.cwd === 'string' ? b.cwd : '') : undefined; const provider = code ? providerFor(c, text(b.provider, 20), on?.device_id || '') : ''; c.send(200, threadView(agentLoop.newThread(a, { provider, ...(code && sessionModel(provider, b)), kind: code ? 'code' : 'chat', title: text(b.title, 80), ...from(c), ...(on && { device: on.device }), cloud, on, project: !code && b.project ? own('projects', c, text(b.project)).id : '', page: !code && b.page ? pageFor(c.user.id, b.page) : '', cwd: on?.cwd || '', trust: !code ? '' : TRUST.includes(b.trust) ? b.trust : c.agent ? '' : config.codeTrust }))); },
   'GET /api/threads/:id': (c) => { const t = own('threads', c); c.send(200, { thread: threadView(t), messages: agentLoop.messagesOf(t.id), approvals: waitingIn(t.id) }); },
   async 'PATCH /api/threads/:id'(c) { const t = own('threads', c); const b = await c.json();
     if (t.kind === 'chat' && !isPlain(t.agent_id) && (b.title !== undefined || b.project !== undefined)) fail(400, 'A chat with an agent keeps its name and place.');
@@ -196,7 +197,8 @@ export const api = {
     const files = (Array.isArray(b.files) ? b.files : []).slice(0, 8).map((f) => fileOf(c.user.id, f)).filter(Boolean).map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size }));
     if (!content && !files.length) fail(400, 'Write a message first.');
     if (agentLoop.answered(t.id)) emit(c.user.id, 'changed', { what: 'feed' });
-    const m = agentLoop.say(t.id, content, { ...(b.setup && { setup: true }), ...(files.length && { files }), ...(b.voice && { voice: true, greeting: agentLoop.greeting(t.id) }), ...(b.think && { think: true }), ...(b.research && { research: true }) });
+    const page = pageNote(c.user.id, b.page);
+    const m = agentLoop.say(t.id, content, { ...(b.setup && { setup: true }), ...(page && { page }), ...(files.length && { files }), ...(b.voice && { voice: true, greeting: agentLoop.greeting(t.id) }), ...(b.think && { think: true }), ...(b.research && { research: true }) });
     emit(c.user.id, 'message', { threadId: t.id, message: m });
     wake(t.id).catch((e) => console.error(e));
     c.send(200, m);

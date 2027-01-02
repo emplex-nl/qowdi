@@ -78,4 +78,5 @@ export const PLUGINS = [
   { id: 'context', name: 'Context and details', about: 'Shows how full the memory of a chat is, what fills it, and the time and tokens of every answer.' },
   { id: 'board', name: 'Board', about: 'A kanban board you share with your agents. You choose the columns and who works in them.' },
   { id: 'calendar', name: 'Calendar', about: 'Your own events and reminders, next to everything your agents do and will do.' },
+  { id: 'pages', name: 'Pages', about: 'Documents you write together with your agents. You see what they change, and can undo it.' },
 ];

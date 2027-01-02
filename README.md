@@ -35,9 +35,10 @@ You chat with it, call it, let it browse, have it make pictures, give it work fo
 - **Paying is your call.** An agent asks before every payment. You can switch that off for one agent.
 - **Server access, if you want it.** One switch gives one agent the whole computer that runs Qowdi: all files, any command and, on a Mac, the screen, mouse and keyboard. Off by default; read [what that means](SECURITY.md) first.
 - **A calendar (plugin).** Your events and reminders next to everything your agents do. Give an agent a task on a date, and import or export .ics files.
+- **Pages (plugin).** Documents you write together with your agents. They save by themselves, you see what an agent changed, and you can undo it.
 - **Garden (plugin).** A small pixel garden where your agents live. Grow, fish, collect and decorate, and see who is working or needs you.
 - **Deep research.** Several searches, the sources read in full, and an answer with links.
-- **Pages.** Ask for a small app or web page and try it next to the chat.
+- **Small apps.** Ask for a small app or web page and try it next to the chat.
 - **MCP.** Connect any MCP server, the common standard for connecting AI to other apps.
 - **An API platform.** Keys, usage, a playground and docs. It speaks the OpenAI format, so existing tools work with it.
 - **Everywhere.** In the browser, on your phone, as a Mac app and in the terminal.

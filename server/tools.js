@@ -29,6 +29,7 @@ import { describe } from './schedule.js';
 import { cardOf, plan, stopItem } from './watching.js';
 import { make } from './studio.js';
 import { calendarTools } from './calendar.js';
+import { pageTools } from './pages.js';
 import { able } from './uses.js';
 import { fieldsOf, fits, itemOf, put, values } from './vault.js';
 import { taskTools } from './tasks.js';
@@ -139,6 +140,7 @@ export const TOOLS = {
     run(c, a) { const { item, same } = plan(c.agent, a, 'do', c.home || c.thread.id, clean(c) ? 1 : 0); if (same) return `This is already planned: [${same.id}] ${same.title}, ${describe(parse(same.rule))}. Use replaces to change it.`; c.card(cardOf(item)); return `Planned [${item.id}]: ${describe(parse(item.rule))}. First time ${new Date(item.next).toLocaleString('en-GB')}.`; } },
   stop_watching: { access: 'safe', about: 'Stop something you keep an eye on or planned, by its id from your list.', schema: schema({ id: S('Id') }), title: (a, c) => { const s = get('SELECT title FROM schedules WHERE id=? AND agent_id=?', String(a.id), c.agent.id); return s ? `Stopped “${short(s.title)}”` : 'Stopped watching'; }, run(c, a) { const s = stopItem(c.agent, a.id); return s ? `Stopped: ${s.title}.` : 'Nothing has that id.'; } },
   ...calendarTools(outside),
+  ...pageTools(outside),
   ask_teammate: { access: 'safe', about: 'Give a question or small task to another agent of the user and get the answer back.', schema: schema({ name: S('Agent name'), task: S('A message that stands on its own') }), title: (a) => `Asked ${short(a.name, 40)}`, run: (c, a) => c.askTeammate(a.name, a.task) },
   use_skill: { access: 'read', about: 'Load the full instructions of a skill from your list.', schema: schema({ name: S('Skill name') }), title: (a) => `Used the skill “${short(a.name)}”`, run(c, a) { return get('SELECT instructions FROM skills WHERE user_id=? AND name=?', c.agent.user_id, String(a.name))?.instructions || 'No skill has that name.'; } },
   list_files: { access: 'read', about: 'List files in the work folder.', schema: schema({ path: S('Folder, . for all') }, []), title: (a) => `Listed ${short(a.path || 'files')}`, run: async (c, a) => (await c.on.list({ path: a.path })).join('\n') || 'The folder is empty.' },

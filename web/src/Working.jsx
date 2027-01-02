@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useState } from 'react';
 import { Me } from './Avatar.jsx';
-import { agentOf, ago, del, file, go, post, useLoad, useStore } from './lib.js';
+import { agentOf, ago, del, file, go, post, useHear, useLoad, useStore } from './lib.js';
 import { Area, Btn, Do, Form, Icon, Loaded, More, Sheet, Sure } from './ui.jsx';
 import { Face } from './Face.jsx';
+import { Acts } from './Messages.jsx';
 import './work.css';
+const Seen = lazy(() => import('./pages/Changes.jsx').then((m) => ({ default: m.Seen })));
 
 // Long tasks and agents that help each other: the small parts that the chat, the page Tasks, the board and an agent's own page share.
 export const BUSY = ['queued', 'working', 'waiting', 'teammate'];
@@ -53,7 +55,14 @@ const Row = ({ face, icon, title, text, live, ...p }) => <button type="button" c
 function TaskCard({ item }) { const me = useStore((s) => s.me); const t = useLoad(`goals/${item.id}`, ['goals', 'threads']).data; useMinute(); return <Row face={t && <Face look={faceOf(me, t.agentId).look} size={28} state={faceState(t.status)} />} icon="tasks" title={item.title} text={t ? going(t) : 'Task'} live={t?.status === 'working'} onClick={() => go(`/chat/${t?.threadId || item.threadId}`)} />; }
 function TeamCard({ item, said }) { const me = useStore((s) => s.me); const t = useLoad(`team/${item.id}`, ['team', 'goals']).data; const [open, setOpen] = useState(false); return <><Row face={t && <Pair from={faceOf(me, t.from)} to={faceOf(me, t.to)} state={faceState(t.status)} size={26} />} icon="team" title={item.title} text={said || (t ? [whoAsked(me, t), talkState(t)].filter(Boolean).join(' · ') : 'Between agents')} live={!said && t && ['open', 'working'].includes(t.status) && t.kind !== 'info'} onClick={() => setOpen(true)} />{open && <Talk id={item.id} onClose={() => setOpen(false)} />}</>; }
 function AgentCard({ item }) { const me = useStore((s) => s.me); const a = me.agents.find((x) => x.id === item.id); return <Row face={a && <Face look={a.look} size={32} />} icon="plus" title={a?.name || item.title} text={a ? a.role || 'New agent' : 'This agent was deleted'} disabled={!a} onClick={() => go(`/chat/new/${a.id}`)} />; }
-export const Item = ({ item }) => item.type === 'task' ? <TaskCard item={item} /> : item.type === 'team' ? <TeamCard item={item} /> : item.type === 'agent' ? <AgentCard item={item} /> : <Row icon="board" title={item.title} text="On the board" onClick={() => go(`/board/${item.id}`)} />;
+// A page an agent made or changed. What it did can be seen and taken back from here too.
+function PageCard({ item }) {
+  const inside = useContext(Acts).page === item.id; const l = useLoad(`pages/${item.id}/versions`); useHear('changed', (e) => { if (e.page === item.id && e.undone) l.reload(); }); const [see, setSee] = useState(false); const gone = l.error?.status === 404; const mine = (l.data || []).filter((v) => item.versions.includes(v.id)); const undone = !!mine.length && mine.every((v) => v.undone);
+  const text = gone ? 'This page was deleted' : undone ? 'Undone' : item.made ? 'New page' : 'Changed';
+  return <div className={`made paged ${undone ? 'undone' : ''}`}><button type="button" disabled={gone || inside} onClick={() => go(`/pages/${item.id}`)}>{item.icon ? <span className="emoji" aria-hidden="true">{item.icon}</span> : <Icon name="file" size={20} />}<span className="tx"><span className="t cut">{item.title || 'Untitled'}</span><span className="d cut">{text}</span></span></button>{!item.made && !!mine.length && !undone && <div className="row"><Btn type="button" size="small" variant="text" onClick={() => setSee(true)}>See changes</Btn><Do size="small" variant="text" act={() => post(`pages/${item.id}/undo`, { versions: mine.map((v) => v.id) })}>Undo</Do></div>}
+    {see && <Suspense><Seen page={item.id} from={mine.at(-1).id} to={mine[0].id} onClose={() => setSee(false)} /></Suspense>}</div>;
+}
+export const Item = ({ item }) => item.type === 'page' ? <PageCard item={item} /> : item.type === 'task' ? <TaskCard item={item} /> : item.type === 'team' ? <TeamCard item={item} /> : item.type === 'agent' ? <AgentCard item={item} /> : <Row icon="board" title={item.title} text="On the board" onClick={() => go(`/board/${item.id}`)} />;
 // A word from a teammate, or from the server itself, that you did not write
 export function Note({ m }) {
   const me = useStore((s) => s.me); if (m.team) { const a = faceOf(me, m.team.from); return <div className="heard"><TeamCard item={{ id: m.team.id, title: m.team.title }} said={`${a.name}: ${m.team.text || STATE[m.team.status] || ''}`} /></div>; }

@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
 // Where a session was started, where its work happens, its project and whether it is pinned. Added later, so older databases get the columns here.
 const has = new Set(sqlite.prepare('PRAGMA table_info(threads)').all().map((c) => c.name));
-for (const c of ['origin', 'device', 'device_id', 'place', 'repo', 'base', 'branch', 'pr', 'project', 'pinned', 'app', 'automation', 'engine', 'session', 'provider', 'news', 'model', 'effort']) if (!has.has(c)) sqlite.exec(`ALTER TABLE threads ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
+for (const c of ['origin', 'device', 'device_id', 'place', 'repo', 'base', 'branch', 'pr', 'project', 'pinned', 'app', 'automation', 'engine', 'session', 'provider', 'news', 'model', 'effort', 'page']) if (!has.has(c)) sqlite.exec(`ALTER TABLE threads ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
 // A chat or session without an agent belongs to one plain, hidden row, so everything else works the same for it.
 if (!sqlite.prepare('PRAGMA table_info(agents)').all().some((c) => c.name === 'plain')) sqlite.exec('ALTER TABLE agents ADD COLUMN plain INTEGER NOT NULL DEFAULT 0');
 // What an agent keeps an eye on is a schedule that remembers what it saw and the chat it came from. An update can ask for the user.

@@ -34,6 +34,7 @@ flowchart LR
 | Themes: names, colours and shape | `web/src/themes.js`, `skins.css` |
 | Board | `server/board.js` |
 | Calendar: events and reminders, told by the clock of the server without a model, at most once. Work for agents in it is an ordinary plan | `server/calendar.js`, `dates.js` |
+| Pages: Markdown, with every change kept as a version. A save names the version it came from, and server and browser merge texts in the same way | `server/pages.js`, `merge.js`, `web/src/pages/` |
 | The garden: one saved game per user in `kv`. A save names the version it came from, and the browser merges when another device saved in between | `server/garden.js`, `web/src/garden/` |
 | Which provider and model does each job, and the local models you have | `server/uses.js`, `choose.js`, `library.js` |
 | The tools of Qowdi for Claude, Codex and OpenCode | `server/door.js` |

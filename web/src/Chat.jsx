@@ -58,10 +58,10 @@ export function useThread(id) {
   const shown = !id ? NONE : s.id === id ? s : kept.get(id) || { ...NONE, loading: true }; return { ...shown, load };
 }
 
-export function Composer({ busy, onSend, onStop, onCall, draftKey, hint, left, right, partner, first, research: canResearch }) {
+export function Composer({ busy, onSend, onStop, onCall, draftKey, hint, left, right, partner, first, research: canResearch, calm, call }) {
   const [text, setText] = useState(() => sessionStorage.getItem(draftKey) || ''); const [files, setFiles] = useState([]); const [think, setThink] = useState(false); const [research, setResearch] = useState(false); const sending = useRef(false); const [wait, setWait] = useState(false); const [mic, setMic] = useState(null); const [skills, setSkills] = useState([]);
   const area = useRef(); const pick = useRef(); const micRef = useRef();
-  useEffect(() => { setText(sessionStorage.getItem(draftKey) || ''); setFiles(store.get().carry || []); setTimeout(() => store.set({ carry: null })); if (matchMedia('(pointer: fine)').matches) area.current?.focus(); }, [draftKey]);
+  useEffect(() => { setText(sessionStorage.getItem(draftKey) || ''); setFiles(store.get().carry || []); setTimeout(() => store.set({ carry: null })); if (!calm && matchMedia('(pointer: fine)').matches) area.current?.focus(); }, [draftKey]); useEffect(() => { if (call) area.current?.focus(); }, [call]);
   useEffect(() => { text ? sessionStorage.setItem(draftKey, text) : sessionStorage.removeItem(draftKey); }, [text, draftKey]);
   useEffect(() => () => micRef.current?.close(), []); const [at, setAt] = useState(0); const [shut, setShut] = useState(false); useEffect(() => { setAt(0); setShut(false); }, [text]);
   const wants = /(?:^|\s)\$([\w-]*)$/.exec(text); useEffect(() => { if (wants) get('skills').then(setSkills).catch(() => {}); }, [!!wants]);
@@ -92,7 +92,7 @@ export function Composer({ busy, onSend, onStop, onCall, draftKey, hint, left, r
 }
 
 // A page or drawing the agent made, live next to the chat
-function Preview({ made, onClose }) {
+export function Preview({ made, onClose }) {
   const [tab, setTab] = useState('see'); const [id, setId] = useState(''); const [round, setRound] = useState(0); const html = made.kind === 'svg' ? `<!doctype html><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#fff}svg{max-width:100%;max-height:100%}</style>${made.code}` : made.code;
   useEffect(() => { let gone = false; setId(''); attempt(async () => { const r = await post('previews', { html }); if (!gone) setId(r.id); }); return () => { gone = true; }; }, [html]);
   return <><header className="top"><Tabs className="grow" activeKey={tab} onChange={setTab} items={[{ key: 'see', label: 'Preview' }, { key: 'code', label: 'Code' }]} />{tab === 'see' && <IconButton icon="reload" label="Restart" onClick={() => setRound(round + 1)} />}<IconButton icon="download" label="Download" onClick={() => saveFile(`${made.title.replace(/[^\w .-]/g, '').trim() || 'page'}.${made.kind}`, made.code, made.kind === 'svg' ? 'image/svg+xml' : 'text/html')} /><IconButton icon="close" label="Close preview" onClick={onClose} /></header>
@@ -125,7 +125,7 @@ export function Chat({ id, agentId, code, start, ideas, under, first, project, p
   const me = useStore((s) => s.me); const t = useThread(id); const online = useStore((s) => s.online); const thread = t.thread; const off = thread?.place === 'device' && !thread.online;
   const agent = id && !thread ? null : agentOf(me, thread ? thread.agentId : agentId) || (id ? null : me.plain); const plain = !!agent?.plain;
   const [panel, setPanel] = useState(''); const spot = code ? id : agent?.id; const [made, setMade] = useState(null); const [trust, setTrust] = useState(false); const [models, setModels] = useState(false); const [pending, setPending] = useState(null);
-  const { ref, away, open, settle, follow, box, show } = useFollow(); const flow = !!agent && !plain && !code && (!thread || (thread.kind === 'chat' && !thread.project)); const before = useEarlier(flow ? agent.id : '', id, box); const born = useRef(null); const own = useRef(null);
+  const { ref, away, open, settle, follow, box, show } = useFollow(); const flow = !!agent && !plain && !code && (!thread || (thread.kind === 'chat' && !thread.project && !thread.page)); const before = useEarlier(flow ? agent.id : '', id, box); const born = useRef(null); const own = useRef(null);
   const by = code ? thread?.provider || provider : plain ? usual(me.status) : thread?.provider || agent?.use?.provider || me.status.engine; const partner = isPartner(by); // Claude, Codex or OpenCode answers, as chosen for the session, the agent or in Settings
   // A new chat gets its address while you are already in it. That is the same place, so nothing moves.
   useLayoutEffect(() => { if (id && id === own.current) return; own.current = null; born.current = null; setPending(null); setMade(null); setPanel(code && id && wide('(min-width: 1200px)') ? 'changes' : ''); open(); }, [id, agentId, code]);
@@ -142,6 +142,8 @@ export function Chat({ id, agentId, code, start, ideas, under, first, project, p
     try { const tid = await ensure(m); if (!id) { const d = sessionStorage.getItem(draft); if (d) { sessionStorage.setItem(`draft-${tid}`, d); sessionStorage.removeItem(draft); } own.current = tid; go(`${code ? '/code' : '/chat'}/${tid}`, { replace: true }); } await post(`threads/${tid}/messages`, m); t.load(); } catch (e) { setPending(null); throw e; }
   };
   const ring = async () => { const tid = await ensure(); if (!id) { own.current = tid; go(`/chat/${tid}`, { replace: true }); } return tid; };
+  // A chat next to a page opens with that page
+  useEffect(() => { if (thread?.page) go(`/pages/${thread.page}?with=${thread.agentId}`, { replace: true }); }, [thread?.page]);
   const now = useRef({}); now.current = { edit: async (m, content) => { await post(`threads/${id}/edit`, { messageId: m.id, content }); setPending(null); follow(); }, retry: async () => { await post(`threads/${id}/retry`); follow(); }, preview: (x) => { setMade(x); setPanel('made'); }, app: () => { showFirst(id); setPanel('app'); }, browser: () => setPanel('browser'), mailbox: () => go(`/agent/${agent.id}?mail`) };
   const acts = useMemo(() => ({ busy: !!busy, voice: agent?.voice, agentId: agent?.id, edit: id && ((...a) => now.current.edit(...a)), retry: id && (() => now.current.retry()), preview: (x) => now.current.preview(x), app: () => now.current.app(), browser: () => now.current.browser(), mailbox: () => now.current.mailbox() }), [!!busy, agent?.voice, agent?.id, id]);
   const past = useMemo(() => ({ busy: true, voice: agent?.voice, agentId: agent?.id, preview: (x) => now.current.preview(x), browser: () => now.current.browser(), mailbox: () => now.current.mailbox() }), [agent?.voice, agent?.id]); const { jump } = before;
