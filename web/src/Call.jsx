@@ -27,7 +27,7 @@ const Round = ({ icon, label, on, end, ...p }) => <button type="button" classNam
 function OnCall({ agent, plan, thread: where }) {
   const small = useStore((s) => s.callSmall); const box = useRef(); const face = useRef(); const [state, setState] = useState('calling'); const [said, setSaid] = useState({ text: '' }); const [error, setError] = useState(''); const [muted, setMuted] = useState(false); const [loud, setLoud] = useState(() => localStorage.speaker ? localStorage.speaker === '1' : window.qowdiApp !== 'ios'); const [since, setSince] = useState(0); const [id, setId] = useState(''); const [work, setWork] = useState(''); const [away, setAway] = useState(false);
   const s = useRef({}).current; const { approvals, messages } = useThread(id); s.asks = approvals.length; s.top = messages.at(-1)?.id || 0; const online = useStore((x) => x.online);
-  const tell = (m, tool, again) => { if (!m.running) s.last = Math.max(s.last, m.id); s.talk?.message?.(m.id, m.running, m.error, { tool, again, full: (m.steps || []).map((x) => x.text || '').join('') }); };
+  const tell = (m, tool, again) => { if (!m.running) s.last = Math.max(s.last, m.id); s.talk?.message?.(m.id, m.running, m.error, { tool, again, bye: !!m.steps?.some((x) => x.calls?.some((c) => c.name === 'hang_up' && c.status === 'done')), full: (m.steps || []).map((x) => x.text || '').join('') }); };
   const mouth = (v) => face.current?.style.setProperty('--open', v); const end = () => store.set({ call: null });
 
   useHear('delta', (e) => { if (e.threadId === s.thread && e.kind === 'text') s.talk?.delta?.(e.messageId, e.text, e.step); });
@@ -39,10 +39,11 @@ function OnCall({ agent, plan, thread: where }) {
     Object.assign(s, { thread: '', muted: false, line: null, ear: null, talk: null, last: 0 }); let gone = false; let stop = () => {}; const off = new AbortController(); const nap = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
     // A network that is gone for a moment does not end the call.
     const stay = async (act) => { for (let n = 0; ; n++) try { const r = await act(n); if (n) setAway(false); return r; } catch (e) { if (e.status !== 0 || gone || n > 20) { setAway(false); throw e; } setAway(true); await nap(1500); } };
+    const leave = () => setTimeout(() => { if (!gone) end(); }, 500);
     const voice = async (t, signal) => { const r = await stay(() => call('POST', 'speech', { text: t, voice: agent.voice, agentId: agent.id, hint: s.heard }, { signal })); return { audio: await r.arrayBuffer(), language: r.headers.get('X-Language') || '' }; };
     // The usual way: what you say is written down, answered and read out.
     const usual = (line, thread) => {
-      const talk = s.talk = makeTalk({ line, mouth, voice, languages: navigator.languages, show: setState, caption: setSaid, trouble: (e) => setError(e.message),
+      const talk = s.talk = makeTalk({ line, mouth, voice, languages: navigator.languages, show: setState, caption: setSaid, leave, trouble: (e) => setError(e.message),
         waits: () => !!s.asks, timed: (t) => { try { performance.measure('qowdi:answer', { start: t.spoke, end: t.sound, detail: { words: t.text - t.spoke, first: t.word - t.spoke, sound: t.sound - t.spoke } }); } catch { /* only for measuring */ } },
         hear: async (blob, language, signal) => (await stay(() => post(`transcribe${language ? `?language=${language}` : ''}`, blob, { raw: true, signal }))).text,
         // When the answer got lost on the way, the message may have arrived. It is never sent twice.
@@ -55,7 +56,7 @@ function OnCall({ agent, plan, thread: where }) {
       let why = ''; let up = false; let tries = 0;
       for (;;) {
         const part = new AbortController(); const cut = () => part.abort(); off.signal.addEventListener('abort', cut); let over = false; let late; let net = false;
-        const talk = s.talk = makeLive({ line, mouth, show: (v) => { if (v === 'hearing') setError(''); setState(v); }, caption: setSaid, trouble: (e) => setError(e.message), started() { stop(); setSince((v) => v || Date.now()); },
+        const talk = s.talk = makeLive({ line, mouth, show: (v) => { if (v === 'hearing') setError(''); setState(v); }, caption: setSaid, leave, trouble: (e) => setError(e.message), started() { stop(); setSince((v) => v || Date.now()); },
           send: (bytes) => post(`threads/${thread}/live/sound`, bytes, { raw: true, signal: part.signal }), heard: (item, ms) => post(`threads/${thread}/live/heard`, { item, ms }, { signal: part.signal }).catch(() => {}) });
         s.ear = talk.mic; s.quiet = talk.quiet;
         try {

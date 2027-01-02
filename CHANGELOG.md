@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1, 2 January 2027
+
+- **Say goodbye and the call ends.** The agent says goodbye too and then hangs up. Say something more before that, and it stays on the line.
+
 ## 1.0.0, 2 January 2027
 
 The first full version of Qowdi.

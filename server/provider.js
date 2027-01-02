@@ -76,14 +76,15 @@ export async function* sse(stream) {
 }
 
 // Without its thinking, the local model sometimes thinks out loud in the answer, always with the same opening words. Then it gets to think after all.
+// That reads the whole chat again, which is a long silence in a call. So there (quick) it may finish its thought, when a tool follows soon.
 const ALOUD = /^The user(?:'s\b| (?:is|was|has|had|wants|wanted|asks|asked|said|says|just|would|greeted|wrote|seems|might|may|did|does|sent|mentioned|needs|speaks|and|now)\b)/; const mayBe = (t) => 'The user'.startsWith(t.slice(0, 8)) && t.length < 24;
 // Stream one model step. onText and onThought get pieces; the result holds the full text and tool calls.
-export async function chat({ messages, tools, mustUse = false, think = false, maxTokens = 4096, model, signal, meta, onText, onThought }) {
+export async function chat({ messages, tools, mustUse = false, think = false, quick = false, maxTokens = 4096, model, signal, meta, onText, onThought }) {
   const began = now(); let first = 0; const local = engineNow() === 'local';
   const body = { model, messages, think, max_tokens: maxTokens, stream: true, stream_options: { include_usage: true } };
   if (tools?.length) { body.tools = tools; body.tool_choice = mustUse ? 'required' : 'auto'; }
   const { res, release, model: used } = await rawChat('/chat/completions', body, signal);
-  let text = ''; let thought = ''; let usage = {}; let finish = ''; const calls = []; let held = local && !think && localNow()?.thinkTemplate ? '' : null; let again = false;
+  let text = ''; let thought = ''; let usage = {}; let finish = ''; const calls = []; let held = local && !think && localNow()?.thinkTemplate ? '' : null; let again = false; let aside = false;
   try {
     if (!res.ok) { const message = await errorText(res); log(meta, { kind: 'chat', model: used, status: res.status, ms: now() - began }); throw fail(message, res.status); }
     for await (const part of sse(res.body)) {
@@ -94,10 +95,11 @@ export async function chat({ messages, tools, mustUse = false, think = false, ma
       if (!d) continue; first ||= now();
       const r = d.reasoning_content || d.reasoning;
       if (r) { thought += r; onThought?.(r); }
-      if (d.content) {
+      if (d.content && aside) { thought += d.content; if (thought.length > 400) { again = true; break; } }
+      else if (d.content) {
         text += d.content;
         if (held === null) onText?.(d.content);
-        else { held += d.content; if (ALOUD.test(held)) { again = true; break; } if (!mayBe(held)) { onText?.(held); held = null; } }
+        else { held += d.content; if (ALOUD.test(held)) { if (!quick) { again = true; break; } aside = true; thought = text; text = held = ''; } else if (!mayBe(held)) { onText?.(held); held = null; } }
       }
       for (const c of d.tool_calls || []) {
         const slot = calls[c.index ?? calls.length] ??= { id: '', name: '', arguments: '' };
@@ -110,7 +112,7 @@ export async function chat({ messages, tools, mustUse = false, think = false, ma
     release();
     if (res.ok) log(meta, { kind: 'chat', model: used, input: usage.prompt_tokens || 0, output: usage.completion_tokens || 0, cost: spent(used, usage), ms: now() - began });
   }
-  if (again) return chat({ messages, tools, mustUse, think: true, maxTokens: maxTokens + 4000, model, signal, meta, onText, onThought });
+  if (again || (aside && !calls.some((c) => c?.name))) return chat({ messages, tools, mustUse, think: true, maxTokens: maxTokens + 4000, model, signal, meta, onText, onThought });
   if (held) onText?.(held);
   return { text, thought, finish, usage, model: used, ms: now() - began, first: (first || now()) - began, calls: calls.filter((c) => c?.name) };
 }

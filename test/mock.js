@@ -46,7 +46,7 @@ function lines(server) {
       const done = (r, status, output = []) => { active = null; send('response.done', { response: { id: r, status, output, usage: { input_tokens: 10, output_tokens: 5 } } }); send('openrouter.session.cost', { cost_dollars: cost += 0.01, duration_ms: 1000 }); };
       const answer = (text, tool) => {
         const r = `r${++n}`; const item = `i${n}`; active = r; send('response.created', { response: { id: r } }); if (tool) { const c = { type: 'function_call', call_id: `t${n}`, name: tool[1], arguments: tool[2] }; send('response.function_call_arguments.done', { response_id: r, item_id: item, ...c, type: 'response.function_call_arguments.done' }); return done(r, 'completed', [c]); }
-        const words = text.match(/\S+\s*/g); for (const w of words) { send('response.output_audio_transcript.delta', { response_id: r, item_id: item, delta: w }); send('response.output_audio.delta', { response_id: r, item_id: item, delta: sound }); } if (!text.startsWith('One two')) done(r, 'completed');
+        const words = text.match(/\S+\s*/g); for (const w of words) { send('response.output_audio_transcript.delta', { response_id: r, item_id: item, delta: w }); send('response.output_audio.delta', { response_id: r, item_id: item, delta: sound }); } if (text === 'You said: BYE') return done(r, 'completed', [{ type: 'function_call', call_id: `t${n}`, name: 'hang_up', arguments: '{}' }]); if (!text.startsWith('One two')) done(r, 'completed');
       };
       ws.on('message', (d) => {
         const e = JSON.parse(d); if (e.type !== 'input_audio_buffer.append') live.frames.push(e);

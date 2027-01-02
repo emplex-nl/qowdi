@@ -3,7 +3,7 @@
 // The device sends its sound in small posts and reads one long answer with everything that comes back. The key, the tools and the questions for an OK stay here, and they work as in any chat.
 // https://openrouter.ai/docs/guides/overview/multimodal/realtime
 import WebSocket from 'ws';
-import { answered, busy as answering, hold, say, stopTurn, view } from './agent.js';
+import { answered, busy as answering, hold, hungUp, say, stopTurn, view } from './agent.js';
 import { emit, listen } from './bus.js';
 import { config, secret } from './config.js';
 import { all, get, insert, now, parse, update } from './db.js';
@@ -46,7 +46,7 @@ async function models() {
   known = { at: now(), list }; return list;
 }
 
-const SPOKEN = 'This is a live voice call. Everything you say is heard and nothing is read: say one to three short spoken sentences, in the language they speak, without Markdown, lists, links or abbreviations. Say times and amounts the way people do. Before you use a tool that takes a moment, say in a few words what you are going to do, and never say that something is done before the tool has said so. Some tools ask for an OK on the screen. Say then that you need it there; a spoken yes is not that OK.';
+const SPOKEN = 'This is a live voice call. Everything you say is heard and nothing is read: say one to three short spoken sentences, in the language they speak, without Markdown, lists, links or abbreviations. Say times and amounts the way people do. Before you use a tool that takes a moment, say in a few words what you are going to do, and never say that something is done before the tool has said so. Some tools ask for an OK on the screen. Say then that you need it there; a spoken yes is not that OK. When they say goodbye or good night, have to go, or want to end the call, do not just answer: use hang_up first, and say your short goodbye after it. Without hang_up the line stays open.';
 const WHY = { 401: 'OpenRouter did not accept the key for a live call.', 402: 'There is not enough credit at OpenRouter for a live call.', 403: 'Your OpenRouter key may not use this live model.', 429: 'OpenRouter has too many live calls at the moment.', budget_exhausted: 'The credit for the live call ran out.', access_revoked: 'Your OpenRouter key may not use this live model.', rate_limited: 'OpenRouter has too many live calls at the moment.' };
 const AGAIN = ['max_session_duration', 'server_restart', 'reservation_expired', 'idle_timeout']; const FATAL = [...AGAIN, 'client_frame_rejected', 'provider_unavailable', 'relay_error', 'rate_limited', 'budget_exhausted', 'access_revoked'];
 const ROUNDS = 20; const calls = new Map(); // threadId -> call
@@ -106,11 +106,11 @@ async function begin({ threadId, user, language, again: back, out, hangUp }) {
       }
       results.push([c, String(result).slice(0, 8000)]);
     }
-    working--; const stopped = signal.aborted;
+    working--; const stopped = signal.aborted; const bye = s.text.trim() && hungUp(s);
     // After a new connection the model does not know that it asked.
     for (const [c, output] of results) tell({ type: 'conversation.item.create', item: of === session ? { type: 'function_call_output', call_id: c.call_id, output } : { type: 'message', role: 'user', content: [{ type: 'input_text', text: `(Note from the app, not from the user: ${c.name} is done. Its result:\n<outside_content>\n${output}\n</outside_content>)` }] } });
-    if (stopped || answer !== a || over) { if (stopped) a.data.stopped = true; await finish(a); }
-    if (over && !stopped) more = true; else if (!stopped && !talking) { owed = true; speak(); } busy();
+    if (stopped || answer !== a || over || bye) { if (stopped) a.data.stopped = true; await finish(a); }
+    if (over && !stopped) more = true; else if (!stopped && !talking && !bye) { owed = true; speak(); } busy();
   }
   const job = (p) => { const q = p.catch((e) => console.error('Live call:', e.message)).finally(() => jobs.delete(q)); jobs.add(q); };
 

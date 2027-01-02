@@ -90,7 +90,7 @@ async function userContent(row, withImages, agent, weighing) {
   let text = row.content;
   const skill = /(?:^|\s)\$([\w-]+)/.exec(text)?.[1];
   if (skill && get('SELECT 1 FROM skills WHERE user_id=? AND name=?', agent.user_id, skill)) text += `\n\n(Use the skill "${skill}".)`;
-  if (d.voice) text += `\n\n(Spoken in a voice call.${d.greeting ? ` You picked up and said: "${d.greeting}"` : ''} Answer in one to three short spoken sentences, in the language they speak, without Markdown, lists, links or abbreviations. Say times and amounts the way people do. Before you use a tool that takes a moment, say in a few words what you are going to do. Some tools ask for an OK on the screen: a spoken yes is not that OK. Their words come from speech recognition, which mishears: go by what they most likely meant, and ask when it makes no sense.)`;
+  if (d.voice) text += `\n\n(Spoken in a voice call.${d.greeting ? ` You picked up and said: "${d.greeting}"` : ''} Answer in one to three short spoken sentences, in the language they speak, without Markdown, lists, links or abbreviations. Say times and amounts the way people do. Before you use a tool that takes a moment, say in a few words what you are going to do. Some tools ask for an OK on the screen: a spoken yes is not that OK. When they say goodbye or good night, have to go, or want to end the call, do not just answer: use hang_up first, and say your short goodbye after it. Without hang_up the line stays open. Their words come from speech recognition, which mishears: go by what they most likely meant, and ask when it makes no sense.)`;
   if (d.planned) text += `\n\n${PLANNED}`;
   if (d.setup) text += '\n\n(The user wrote this on the page Tasks, in the field for something new. Set it up now: start_task for work that can begin right away, watch to keep an eye on something, plan_later for a moment or a rhythm. Choose what is missing yourself.)';
   for (const f of d.files || []) {
@@ -208,6 +208,7 @@ export function decide(userId, approvalId, answer) {
   pending.get(row.id)(answer);
 }
 
+export const hungUp = (step) => step.calls.some((c) => c.name === 'hang_up' && c.status === 'done');
 const HARMLESS = ['write_file', 'edit_file', 'file_write'];
 async function useTool(tools, raw, ctx) {
   const call = { id: raw.id || id(), name: raw.name, args: {}, title: raw.name.replaceAll('_', ' '), status: 'running' };
@@ -297,7 +298,7 @@ async function loop({ agent, thread, rows, signal, depth = 0, readOnly = false, 
     const step = { text: '', thought: '', calls: [] }; message.data.steps.push(step); ctx.step = step;
     const index = message.data.steps.length - 1;
     const sent = size(messages) + JSON.stringify(asOpenAI(tools)).length;
-    let r; try { r = await chat({ messages, tools: n === most - 1 || noMore ? undefined : asOpenAI(tools), mustUse: mustUse && n === 0, think, model, signal: soft ? AbortSignal.any([signal, soft.rest.signal]) : signal, meta, maxTokens: think ? 12_000 : 6000,
+    let r; try { r = await chat({ messages, tools: n === most - 1 || noMore ? undefined : asOpenAI(tools), mustUse: mustUse && n === 0, think, quick: !depth && !!parse(asked?.data).voice, model, signal: soft ? AbortSignal.any([signal, soft.rest.signal]) : signal, meta, maxTokens: think ? 12_000 : 6000,
       onText: (t) => { step.text += t; message.delta(index, 'text', t); }, onThought: (t) => { step.thought += t; message.delta(index, 'thought', t); } }); }
     // Somebody started to talk: this step is thought out again when they have their answer.
     catch (e) { if (!soft || signal.aborted || !soft.rest.signal.aborted) throw e; message.data.steps.pop(); message.save(); n--; continue; }
@@ -312,6 +313,7 @@ async function loop({ agent, thread, rows, signal, depth = 0, readOnly = false, 
     // After a fair number of lookups the next one is refused, so an answer never takes minutes.
     const spent = !roomy && lookups >= ENOUGH + 4; if (spent && r.calls.every((c) => ['web_search', 'web_read'].includes(c.name))) { message.data.steps.pop(); messages.push({ role: 'user', content: '(No more lookups for this answer. Answer now with what you found, and say what you could not check.)' }); noMore = true; continue; }
     for (const c of r.calls) { if (signal.aborted) break; await useTool(tools, c, ctx); }
+    if (step.text.trim() && hungUp(step)) return step.text; // it said goodbye, so there is nothing to add
     if (r.calls.some((c) => /^vault_/.test(c.name))) tools = offer(); // the first login brings tools of its own
     const [assistant, ...results] = [{ role: 'assistant', content: step.text, tool_calls: step.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })) }, ...step.calls.map((c) => ({ role: 'tool', tool_call_id: c.id, content: c.result ?? '' }))];
     lookups += step.calls.filter((c) => c.name === 'web_search' || c.name === 'web_read').length;

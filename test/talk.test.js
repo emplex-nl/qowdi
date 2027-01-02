@@ -6,8 +6,8 @@ import { fromPcm, makeEar, makeTape, pcm, resample, voiced } from '../web/src/vo
 const tick = (ms = 5) => new Promise((ok) => setTimeout(ok, ms));
 // A call with a pretend line: every sentence plays until play.end() says it is over.
 function call({ hears = [], languages = ['pl'] } = {}) {
-  const log = { played: [], asked: [], sent: [], stops: 0, volume: 1, hints: [], aborted: 0, state: '', trouble: [] }; let ends = null; let id = 10;
-  const talk = makeTalk({ languages, show: (v) => { log.state = v; }, caption() {}, trouble: (e) => log.trouble.push(e.message),
+  const log = { left: 0, played: [], asked: [], sent: [], stops: 0, volume: 1, hints: [], aborted: 0, state: '', trouble: [] }; let ends = null; let id = 10;
+  const talk = makeTalk({ languages, leave: () => { log.left++; }, show: (v) => { log.state = v; }, caption() {}, trouble: (e) => log.trouble.push(e.message),
     line: { volume: (v) => { log.volume = v; }, play: async (audio) => { log.played.push(audio); let ok; const done = new Promise((r) => { ok = r; }); ends = ok; return { done, stop: ok }; } },
     voice: async (text, signal) => { log.asked.push(text); signal.addEventListener('abort', () => { log.aborted++; }); return { audio: text, language: 'pl' }; },
     hear: async (blob, language) => { log.hints.push(language); return hears.shift() ?? ''; }, send: async (t) => { log.sent.push(t); return ++id; }, stop: async () => { log.stops++; } });
@@ -39,6 +39,12 @@ test('a pause in the middle of what you say keeps it together, and a short word 
 });
 test('words of an answer that come before the message is confirmed are not lost', async () => {
   const c = call({ hears: ['Hej'] }); const t = c.talk; t.start(); const p = t.end('wav', 1500); await Promise.resolve(); await p; t.delta(12, 'No cześć, jak leci? '); await tick(); assert.deepEqual(c.log.played, ['No cześć, jak leci?']);
+});
+test('the call ends when the goodbye is heard, and not when you say something more', async () => {
+  const c = call({ hears: ['No to pa', 'Czekaj, jeszcze jedno', 'Dobra, pa', ''] }); await c.say(); c.talk.delta(12, 'Na razie, trzymaj się! '); await tick(); c.talk.message(12, true, '', { bye: true }); c.talk.message(12, false, '', { bye: true }); await tick(); assert.equal(c.log.left, 0, 'it still says goodbye');
+  c.talk.start(); await c.over(); assert.equal(c.log.left, 0, 'you are talking'); await c.talk.end('wav', 1500); await tick(); assert.equal(c.log.left, 0); assert.deepEqual(c.log.sent, ['No to pa', 'Czekaj, jeszcze jedno']);
+  c.talk.message(12, false, '', { bye: true }); c.talk.delta(13, 'Jasne, zapisane. '); await tick(); c.talk.message(13, false); await c.over(); assert.equal(c.log.left, 0, 'the old goodbye is over'); assert.equal(c.log.state, 'listening');
+  await c.say(); c.talk.delta(14, 'Do usłyszenia! '); await tick(); c.talk.message(14, false, '', { bye: true }); c.talk.start(); const p = c.talk.end('wav', 900); assert.equal(c.log.left, 0); await p; await c.over(); await tick(); assert.equal(c.log.left, 1, 'a noise does not keep it open');
 });
 test('strange scripts and echoes', () => {
   assert.ok(strange('是什么?', ['pl', 'nl-NL'])); assert.ok(!strange('是什么?', ['zh-CN'])); assert.ok(!strange('Zażółć gęślą jaźń', ['pl'])); assert.ok(echo('dentist tomorrow at nine', 'You have the dentist tomorrow at nine.')); assert.ok(!echo('tomorrow', 'Today or tomorrow?'));
@@ -74,6 +80,11 @@ test('a live voice plays without gaps, and the words follow it', async () => {
 test('talking through a live voice stops it and tells how much you heard', async () => {
   const { talk, log } = liveCall(); talk.event({ t: 'sound', item: 'a', data: sound(3) }); log.at = 1.1; talk.event({ t: 'hear', on: true }); talk.event({ t: 'hush' });
   assert.equal(log.hushed, 1); assert.deepEqual(log.heard, [['a', 1000]]); assert.equal(talk.state(), 'hearing'); talk.close();
+});
+test('a live call ends when the goodbye was spoken', async () => {
+  let left = 0; let playing = true; let idle; const t = makeLive({ line: { rate: 24000, stream: (o) => { idle = o.idle; return { add() {}, playing: () => playing, cut: () => [] }; } }, send: async () => {}, heard() {}, show() {}, caption() {}, leave: () => { left++; } });
+  t.event({ t: 'sound', item: 'a', data: '' }); t.message(5, false, '', { bye: true, again: true }); t.event({ t: 'busy', on: false }); playing = false; idle(); assert.equal(left, 0, 'an old call'); playing = true;
+  t.message(6, true, '', { bye: true }); assert.equal(left, 0); t.event({ t: 'hear', on: true }); t.event({ t: 'hear', on: false }); t.message(6, false, '', { bye: true }); playing = false; idle(); assert.equal(left, 0, 'you said something more'); playing = true; t.message(7, false, '', { bye: true }); playing = false; idle(); assert.equal(left, 1);
 });
 test('while it speaks, a live line gets silence and not its own echo; when you speak it gets your first words too', async () => {
   const { talk, log } = liveCall(); const loudest = () => Math.max(0, ...log.sent.flatMap((b) => [...b].map(Math.abs))); const quiet = () => new Float32Array(1024).fill(0.002); const voice = (i) => Float32Array.from({ length: 1024 }, (_, k) => Math.sign(Math.sin((i * 1024 + k) / 16000 * 2 * Math.PI * 140)) * 0.3);

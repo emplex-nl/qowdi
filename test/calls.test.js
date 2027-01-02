@@ -62,6 +62,14 @@ test('when the live model is gone it says so, and the chat can go on as usual', 
   const m = await until(async () => { const x = await open(c.id); return !x.thread.busy && x.messages.at(-1)?.role === 'assistant' && x.messages.at(-1); }, 'the usual answer'); assert.match(m.content, /Still there/);
   live.refuse = 402; const d = await call(); await until(() => d.over(), 'the refusal'); live.refuse = 0; assert.match(d.heard.at(-1).message, /not enough credit/);
 });
+test('after its goodbye the agent hangs up and says nothing more; in a chat there is nothing to hang up', async () => {
+  const c = await call(); await c.say('BYE'); const l = await until(async () => { const x = (await open(c.id)).messages; return x.length === 2 && !x[1].running && x; }, 'the goodbye'); assert.deepEqual(l[1].steps.flatMap((s) => s.calls).map((x) => [x.name, x.status]), [['hang_up', 'done']]); assert.equal(l[1].content, 'You said: BYE');
+  await until(() => c.heard.findLast((e) => e.t === 'busy')?.on === false, 'quiet'); assert.ok(!/Tool said/.test(c.text())); await c.say('Oh, one more thing'); await until(() => c.text().includes('You said: Oh, one more thing'), 'an answer on the same line'); await until(() => c.heard.findLast((e) => e.t === 'busy')?.on === false, 'quiet'); const from = c.heard.length;
+  await c.say('TOOL hang_up {}'); await until(() => /Tool said: The call ends/.test(c.text()), 'the goodbye after it'); const at = c.heard.findLastIndex((e) => e.t === 'sound'); assert.ok(!c.heard.slice(from, at).some((e) => e.t === 'busy' && !e.on), 'busy until the goodbye');
+  c.hangUp(); await until(async () => !(await open(c.id)).thread.busy, 'the end');
+  const t = (await api('POST', 'threads', { agentId: agent.id })).d; const last = async (n) => until(async () => { const x = (await open(t.id)).messages; return x.length === n && !x.at(-1).running && x.at(-1).steps.flatMap((s) => s.calls)[0]; }, 'the answer');
+  await api('POST', `threads/${t.id}/messages`, { content: 'TOOL hang_up {}' }); assert.equal((await last(2)).status, 'failed'); await api('POST', `threads/${t.id}/messages`, { content: 'CALL<<hang_up {}>>', voice: true }); assert.equal((await last(4)).status, 'done');
+});
 test('a live call belongs to one person and one chat', async () => {
   const c = await call(); await api('POST', `threads/${c.id}/live`, {}, 409); const mine = jar; jar = ''; assert.equal((await raw('POST', `threads/${c.id}/live/sound`, Buffer.alloc(2))).status, 401); jar = mine; await api('POST', 'threads/nothing/live', {}, 404); c.hangUp();
   await api('PATCH', 'settings', { live: { openrouter: '' } }); await until(async () => !(await open(c.id)).thread.busy, 'the end'); await api('POST', `threads/${c.id}/live`, {}, 409);
