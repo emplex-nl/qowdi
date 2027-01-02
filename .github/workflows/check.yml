@@ -21,4 +21,8 @@ jobs:
           go-version-file: cli/go.mod
           cache-dependency-path: cli/go.sum
       - run: npm ci
-      - run: npm run check
+      - run: npm run check 2>&1 | tee check.log
+        shell: bash
+      # What failed, on the page of the run itself
+      - if: failure()
+        run: grep -A 14 '^not ok' check.log | head -60 | awk '{ printf "%s%%0A", $0 } END { print "" }' | sed 's/^/::error::/'
