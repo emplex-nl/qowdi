@@ -26,6 +26,7 @@ section { padding-top: clamp(88px, 12vw, 168px); } .hero { padding-top: clamp(40
 .screen { grid-column: 1 / -1; display: block; margin-top: clamp(44px, 6vw, 80px); } .screen img, .phones img { border-radius: clamp(10px, 1.4vw, 18px); outline: 1px solid var(--line); }
 .head { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px 64px; align-items: end; } .head p, .api p { color: var(--muted); max-width: 36em; text-wrap: pretty; }
 @media (max-width: 600px) { .screen img { aspect-ratio: 390 / 600; object-fit: cover; object-position: bottom; border-radius: 28px; } .tall { display: none; } } .api .screen { margin-top: 12px; }
+#business .head { align-items: start; } #business .go { margin-top: 24px; }
 .head + .screen { margin-top: clamp(32px, 4vw, 56px); }
 
 .phones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(20px, 4vw, 56px); margin-top: clamp(32px, 4vw, 56px); } .phones img { border-radius: clamp(18px, 2.6vw, 34px); } figcaption { margin-top: 16px; color: var(--muted); font-size: .9375rem; }
