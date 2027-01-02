@@ -17,6 +17,7 @@ import { notify } from './push.js';
 import { fenced } from './shell.js';
 import { WRONG, asOpenAI, toolsFor, workFolder } from './tools.js';
 import { scrub, told } from './vault.js';
+import { nightly } from './backup.js';
 import { cleanRule, describe, nextRun } from './schedule.js';
 import { INITIATIVE, PLANNED, SECOND_LOOK, WATCHERS, listed, nextOf, plan, readReport, watchPrompt } from './watching.js';
 
@@ -269,7 +270,7 @@ export async function turn(threadId, { readOnly = false, keyId } = {}) {
     }
   } catch (e) {
     if (controller.signal.aborted) message.data.stopped = true;
-    else { error = String(e.message || e).slice(0, 500); message.data.error = error; console.error('Turn failed:', error); }
+    else { error = String(e.message || e).slice(0, 500); message.data.error = error; console.error(`Turn failed (${thread.kind}, ${thread.engine || config.engine}):`, error); }
   }
   for (const s of message.data.steps) for (const c of s.calls) if (['running', 'waiting'].includes(c.status)) { c.status = 'stopped'; c.result ??= 'Stopped.'; }
   const content = message.data.steps.map((s) => s.text).filter(Boolean).join('\n\n');
@@ -422,6 +423,7 @@ export function startClock() {
   run("UPDATE goals SET status='failed',note='The server was restarted. Start it again to continue.' WHERE status='working'");
   for (const m of all("SELECT id,data FROM messages WHERE data LIKE '%\"status\":\"running\"%' OR data LIKE '%\"status\":\"waiting\"%'")) { const d = parse(m.data); for (const s of d.steps || []) for (const c of s.calls || []) if (['running', 'waiting'].includes(c.status)) { c.status = 'stopped'; delete c.approval; c.result ??= 'The server was restarted.'; } update('messages', m.id, { data: JSON.stringify(d) }); }
   const tick = () => {
+    if (!live.size) nightly();
     const go = (s) => runSchedule(s).catch((e) => console.error('Plan failed:', e.message));
     for (const s of all("SELECT * FROM schedules WHERE enabled=1 AND next<=? AND kind='do' ORDER BY next", now())) go(s);
     // Checks go one at a time and let the user go first, for up to ten minutes.

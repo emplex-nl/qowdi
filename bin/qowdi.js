@@ -24,7 +24,8 @@ const HELP = `The Qowdi server
   qowdi service remove
   qowdi host add <name>    also answer to this host name, such as a Tailscale name
   qowdi alias <email>      a second email that signs in to the same account
-  qowdi password           set a new password`;
+  qowdi password           set a new password
+  qowdi restore [day]      go back to a backup, or see which there are`;
 
 async function ask(q, hidden = false) {
   const quiet = hidden && tty;
@@ -86,6 +87,12 @@ const commands = {
   async host() { const h = (rest[1] || '').toLowerCase(); const key = { add: 'publicHosts', preview: 'previewHosts' }[rest[0]]; if (!key || !(key === 'previewHosts' ? /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/ : /^[a-z0-9.-]+$/).test(h)) throw new Error(key === 'previewHosts' ? "Use: qowdi host preview '*.qowdi.example.com'" : 'Use: qowdi host add my-mac.example.ts.net'); const { config, saveConfig } = await import('../server/config.js'); if (config[key === 'publicHosts' ? 'previewHosts' : 'publicHosts'].includes(h)) throw new Error('That name is already in use for something else.'); saveConfig({ [key]: [...new Set([...config[key], h])] }); console.log(`Added ${h}. Restart the server if it is running.`); },
   async alias() { const { all, parse, update } = await import('../server/db.js'); const u = all('SELECT * FROM users')[0]; const e = (rest[0] || '').trim().toLowerCase(); if (!u || !/^\S+@\S+$/.test(e)) throw new Error('Use: qowdi alias other@example.com (after setup)'); update('users', u.id, { aliases: JSON.stringify([...new Set([...parse(u.aliases, []), e])]) }); console.log(`${e} now signs in to the same account.`); },
   async password() { const { all, run, update } = await import('../server/db.js'); const { checkPassword, hashPassword } = await import('../server/auth.js'); const u = all('SELECT * FROM users')[0]; if (!u) throw new Error('There is no account yet. Run: qowdi setup'); const p = await ask(`New password for ${u.email}: `, true); checkPassword(p); if (p !== await ask('Again: ', true)) throw new Error('The passwords are not the same.'); update('users', u.id, { pw: await hashPassword(p) }); run('DELETE FROM sessions WHERE user_id=?', u.id); console.log('Changed. Every device has to sign in again.'); },
+  async restore() {
+    const { backups, restore } = await import('../server/backup.js'); const day = rest[0]; const l = backups();
+    if (!day) return console.log(l.length ? `${l.map((b) => `  ${b.day}  ${(b.size / 1e6).toFixed(1)} MB`).join('\n')}\n\nGo back to one with: qowdi restore ${l[0].day}` : 'There are no backups yet. Qowdi makes one every night.');
+    if (l.some((b) => b.day === day) && (await ask(`Your chats, agents and settings in the app go back to ${day}. What came after it is put aside. Type yes to go on: `)).trim().toLowerCase() !== 'yes') return console.log('Nothing was changed.');
+    const old = await restore(day); console.log(`Qowdi is back to ${day}. Sign in again on every device, with the password of that day.\nWhat you had is in ${old}\nStart it again with: qowdi service install`);
+  },
 };
 const go = Object.hasOwn(commands, cmd) ? commands[cmd] : cmd === '--help' || cmd === '-h' ? commands.help : null;
 if (!go) { console.error(`There is no "${cmd}".\n\n${HELP}`); process.exit(1); }

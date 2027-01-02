@@ -44,6 +44,7 @@ On the computer that runs your server:
   qowdi service install      start by itself when you log in
   qowdi doctor               what is installed and what is missing
   qowdi password             set a new password
+  qowdi restore [day]        go back to a backup of a night, or see which there are
   qowdi host remove          take it away again, your data stays
   qowdi host add <name>      also answer to this name, such as a Tailscale name
   qowdi host preview <name>  show the apps you make at this name when you are away from home

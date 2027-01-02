@@ -38,7 +38,7 @@ var nodeSums = map[string]string{
 }
 
 // What the server's own program does. Everything else talks to a server, here or anywhere.
-var onServer = []string{"up", "setup", "doctor", "service", "password", "alias"}
+var onServer = []string{"up", "setup", "doctor", "service", "password", "alias", "restore"}
 
 func current() string { return filepath.Join(home(), "app", "current") }
 func privateNode() string {

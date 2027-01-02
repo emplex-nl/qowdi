@@ -20,6 +20,8 @@ import { onRestart, take } from './updates.js';
 import { spawn } from 'node:child_process';
 
 export async function up() {
+  // The log says when something went wrong.
+  const error = console.error; console.error = (...a) => error(new Date().toLocaleString('sv'), ...a);
   take(); cleanOrphans(); cleanApps();
   const server = await serve(); provide(serveLan);
   if (config.lan) await openDoor();

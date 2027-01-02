@@ -1,6 +1,6 @@
 {
   "name": "qowdi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A self-hosted AI companion, coding agent and API platform that lives on your own computer.",
   "license": "MIT",
   "private": true,
@@ -29,11 +29,11 @@
   },
   "devDependencies": {
     "@lobehub/icons": "^6.21.0",
-    "@lobehub/ui": "^6.32.6",
+    "@lobehub/ui": "^6.33.0",
     "@vitejs/plugin-react": "^6.4.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
-    "@yusufceng1z/ding-react": "^0.0.9",
+    "@yusufceng1z/ding-react": "^0.0.10",
     "lucide-react": "^1.98.0",
     "motion": "^14.14.0",
     "react": "^19.3.1",

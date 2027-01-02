@@ -52,7 +52,10 @@ async function page({ req, res }, path, start, folder = WEB) {
   let file; try { file = normalize(join(folder, decodeURIComponent(path))); } catch { fail(400, 'That address is not valid.'); } let info;
   if (file.startsWith(folder + sep)) info = await stat(file).catch(() => null);
   if (!info?.isFile()) { if (!start || extname(path)) fail(404, 'There is no such file.'); file = join(WEB, start); info = await stat(file); }
-  res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Content-Length': info.size, 'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' });
+  // The build leaves a compressed copy next to each large text file.
+  const type = TYPES[extname(file)]; const small = await stat(`${file}.br`).catch(() => null);
+  if (small) { res.appendHeader('Vary', 'Accept-Encoding'); if (/\bbr\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/.test(req.headers['accept-encoding'] || '')) { file += '.br'; info = small; res.setHeader('Content-Encoding', 'br'); } }
+  res.writeHead(200, { 'Content-Type': type || 'application/octet-stream', 'Content-Length': info.size, 'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' });
   req.method === 'HEAD' ? res.end() : pipeline(createReadStream(file), res, () => {});
 }
 // The demo is only files: nobody is signed in there, and no address reaches the app itself.
@@ -104,7 +107,7 @@ async function handle(req, res) {
     // What people install comes from here too: the files that `node tools/release.js` made.
     if (config.site && /^\/releases\/[\w.-]+$/.test(url.pathname)) return await page(c, url.pathname.slice(9), '', RELEASES);
     // Visitors from the internet get the page about Qowdi, when this server is the one that shows it. Our own apps never do.
-    if (config.site && c.out && url.pathname === '/' && !/Qowdi/.test(req.headers['user-agent'] || '')) { res.setHeader('Vary', 'Cookie'); if (!sessionUser(cookie(req))) { res.setHeader('X-Qowdi-Site', '1'); return await page(c, '/site.html', 'site.html'); } }
+    if (config.site && c.out && url.pathname === '/' && !/Qowdi/.test(req.headers['user-agent'] || '')) { res.appendHeader('Vary', 'Cookie'); if (!sessionUser(cookie(req))) { res.setHeader('X-Qowdi-Site', '1'); return await page(c, '/site.html', 'site.html'); } }
     await page(c, url.pathname, 'index.html');
   } catch (e) {
     if (abort.signal.aborted) return res.destroy();

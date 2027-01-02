@@ -32,6 +32,7 @@ flowchart LR
 | Text from PDF and Office files | `server/documents.js` |
 | The API under `/v1` | `server/platform.js` |
 | Phone access at home | `server/lan.js` |
+| The backup every night, and going back to one | `server/backup.js` |
 | Web app | `web/src` |
 | Terminal app, in Go | `cli` |
 | Installing and renewing the server | `cli/host.go`, `server/release.js` |

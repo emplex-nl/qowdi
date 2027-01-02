@@ -1,6 +1,6 @@
 // Runs the real server in an empty home folder against a pretend model service.
 import { DatabaseSync } from 'node:sqlite';
-import { deflateRawSync } from 'node:zlib';
+import { brotliCompressSync, deflateRawSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -36,7 +36,7 @@ const question = (id) => until(async () => (await api('GET', `threads/${id}`)).a
 const CLI = join(home, 'qowdi'); // the terminal app, built for this test
 let line; const lend = async () => {
   const at = join(home, 'other-mac'); mkdirSync(at, { recursive: true }); writeFileSync(join(at, 'device'), 'mac-1'); writeFileSync(join(at, 'cli.json'), JSON.stringify({ url: B, token: /qowdi=([\w-]+)/.exec(jar)[1] }));
-  const p = spawn(CLI, ['remote', project], { env: { ...process.env, QOWDI_HOME: at, QOWDI_NAME: 'Sams-Mac.local', QOWDI_PARTNER: join(ROOT, 'test', 'partner.js') } }); let said = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { said += d; });
+  const p = spawn(CLI, ['remote', project], { env: { ...process.env, npm_config_cache: '/from-npm', QOWDI_HOME: at, QOWDI_NAME: 'Sams-Mac.local', QOWDI_PARTNER: join(ROOT, 'test', 'partner.js') } }); let said = ''; for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { said += d; });
   line = { close: () => new Promise((ok) => { p.once('exit', ok); p.kill(); }) }; await until(() => said.includes('is open to your other devices'), 'the other computer');
 };
 const code = async (extra) => { if (!line) await lend(); return chat({ kind: 'code', deviceId: 'mac-1', cwd: project, ...extra }); };
@@ -176,7 +176,7 @@ test('commands in your own folder run like you typed them', { skip: process.plat
   const t = await code({ trust: 'full' }); const line = `f=~/.qowdi-test-${process.pid}; echo free > $f && cat $f && rm $f; echo "cache [$npm_config_cache$npm_config_userconfig]"; git --version; echo "home [$QOWDI_HOME]"; exit 3`;
   await say(t, tool('run_command', { command: line, purpose: 'test' })); const right = /free\ncache \[\]\ngit version [^\n]+\nhome \[\]/; assert.match(lastCall(await answer(t.id)).result, right);
   // The same for a folder on the computer that runs Qowdi
-  const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `const { ops } = await import(${JSON.stringify(new URL('../server/runner.js', import.meta.url).href)}); console.log(JSON.stringify(await ops.run(process.env.AT, { command: process.env.LINE })));`], { env: { ...process.env, QOWDI_HOME: join(home, 'elsewhere'), AT: project, LINE: line }, encoding: 'utf8' })); assert.match(out.out, right); assert.equal(out.code, 3);
+  const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `const { ops } = await import(${JSON.stringify(new URL('../server/runner.js', import.meta.url).href)}); console.log(JSON.stringify(await ops.run(process.env.AT, { command: process.env.LINE })));`], { env: { ...process.env, npm_config_cache: '/from-npm', QOWDI_HOME: join(home, 'elsewhere'), AT: project, LINE: line }, encoding: 'utf8' })); assert.match(out.out, right); assert.equal(out.code, 3);
 });
 test('commands in the cloud are fenced in on a Mac', { skip: process.platform !== 'darwin' }, async () => {
   const t = await chat({ kind: 'code', cloud: true }); const target = join(homedir(), 'qowdi-escaped.txt');
@@ -490,6 +490,12 @@ test('editors use Qowdi as their agent over ACP', async () => {
     assert.ok((await rpc('session/prompt', { sessionId, prompt: text('BREAK') })).error.message);
     assert.equal((await rpc('nothing/here', {})).error.code, -32601); assert.equal((await rpc('session/new', { cwd: homedir(), mcpServers: [] })).error.message, 'Open the folder of a project, not your whole home folder.');
   } finally { ed.stdin.end(); await new Promise((r) => ed.once('exit', r)); }
+});
+test('the web app goes out compressed to who can read that', async () => {
+  const at = join(home, 'served', 'web', 'assets', 'large.js'); writeFileSync(at, 'let large = 1;'); writeFileSync(`${at}.br`, brotliCompressSync('let large = 1;')); const ask = (accept) => raw('/assets/large.js', { headers: { 'Accept-Encoding': accept } });
+  const small = await ask('gzip, br'); assert.equal(small.headers.get('content-encoding'), 'br'); assert.equal(small.headers.get('content-type'), 'text/javascript'); assert.match(small.headers.get('vary'), /Accept-Encoding/); assert.equal(await small.text(), 'let large = 1;');
+  for (const accept of ['gzip', 'gzip, br;q=0', 'identity']) { const r = await ask(accept); assert.equal(r.headers.get('content-encoding'), null); assert.equal(await r.text(), 'let large = 1;'); }
+  assert.equal((await raw('/assets/index-one.js', { headers: { 'Accept-Encoding': 'br' } })).headers.get('content-encoding'), null);
 });
 test('a new build is offered, and a restart takes it', async () => {
   const now = await api('GET', 'updates'); assert.equal(now.restart, false); assert.equal(now.running, 'one'); assert.equal(now.web, 'index-one.js'); assert.match(await (await raw('/')).text(), /index-one/);

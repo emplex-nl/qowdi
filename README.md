@@ -143,7 +143,7 @@ Be fair to yourself in that comparison: the biggest models in a paid plan are sm
 
 ## Your data
 
-Everything lives in `~/.qowdi`: chats, files, models and settings. Copy that folder and you have a backup. Delete it and everything is gone. There is no tracking and no account with us.
+Everything lives in `~/.qowdi`: chats, files, models and settings. Every night Qowdi copies its database to `backups` in that folder and keeps the newest seven, so a chat you delete is really gone after a week. `qowdi restore` on that computer shows them and goes back to one. They are on the same disk, so also include the folder in Time Machine or another backup: that has your files and settings too. Delete it and everything is gone. There is no tracking and no account with us.
 
 How it is protected, and what the limits are, is in [SECURITY.md](SECURITY.md).
 

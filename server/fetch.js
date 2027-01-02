@@ -27,8 +27,8 @@ const FILES = {
     'linux-x64': uv('x86_64-unknown-linux-gnu', '5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9'), 'linux-arm64': uv('aarch64-unknown-linux-gnu', '8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef'),
   },
 };
-const PANDA = '1.0.11'; const panda = (name, sha) => ({ url: `https://github.com/lightpanda-io/browser/releases/download/${PANDA}/lightpanda-${name}`, sha });
-FILES.lightpanda = { 'darwin-arm64': panda('aarch64-macos', '0abcfce928daa82d7ff7235351abc5b3f4fe906f5ce7a87d3765cced1e01ca53'), 'darwin-x64': panda('x86_64-macos', '3e7f8263e25054db26b8c666ea1c6628aa077190686737d2474baaa47c33d340') };
+const PANDA = '1.0.12'; const panda = (name, sha) => ({ url: `https://github.com/lightpanda-io/browser/releases/download/${PANDA}/lightpanda-${name}`, sha });
+FILES.lightpanda = { 'darwin-arm64': panda('aarch64-macos', '4d7687c0ef47dc4e3c14dec19c205551056e89fdd947908d7e1445c4c3f409ec'), 'darwin-x64': panda('x86_64-macos', 'e10a8b5ce7ed77fb02b0061bdda01a614752b8ac3c79b486b7883c6529a0f610') };
 export const LIGHT = join(HOME, 'tools', `lightpanda-${PANDA}`, 'lightpanda');
 const BY_HAND = { 'llama-server': 'llama.cpp', uv: 'uv', lightpanda: 'Lightpanda' };
 export const offers = (name) => !!which(name) || !!FILES[name]?.[HERE];

@@ -35,13 +35,17 @@ func yourShell() string {
 	return "/bin/sh"
 }
 
-// environment is what you have yourself, without Qowdi's own settings
+// environment is what you have yourself, without the settings of Qowdi and of what started it
 func environment() []string {
 	env := []string{}
+next:
 	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "QOWDI_") && !strings.HasPrefix(e, "CI=") && !strings.HasPrefix(e, "NO_COLOR=") {
-			env = append(env, e)
+		for _, p := range []string{"QOWDI_", "NODE_", "npm_", "XPC_", "CI=", "NO_COLOR="} {
+			if strings.HasPrefix(e, p) {
+				continue next
+			}
 		}
+		env = append(env, e)
 	}
 	return env
 }

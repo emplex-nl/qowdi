@@ -15,7 +15,7 @@ const parts = {
   img: ({ src = '', alt }) => src.startsWith('/api/files/') ? <img src={src} alt={alt} /> : <a href={src} target="_blank" rel="noreferrer noopener">{alt || 'Picture'}</a>,
   a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
 };
-export const Md = memo(({ children, live }) => <Markdown className="md" variant="chat" animated={live} components={parts} enableImageGallery={false}>{children}</Markdown>);
+export const Md = memo(({ children, live }) => <Markdown className="md" variant="chat" animated={live} components={parts} enableGithubAlert enableImageGallery={false}>{children}</Markdown>);
 export const Pics = ({ files }) => { const p = files.filter((f) => f.mime.startsWith('image/')); const o = files.filter((f) => !f.mime.startsWith('image/')); return <>{!!p.length && <div className="pics">{p.map((f) => <a key={f.id} href={file(f.id)} target="_blank" rel="noreferrer"><img src={file(f.id)} alt={f.name} /></a>)}</div>}{o.map((f) => <p key={f.id}><a href={`${file(f.id)}?download`} download>{f.name}</a></p>)}</>; };
 
 const LANG = { js: 'javascript', jsx: 'jsx', mjs: 'javascript', ts: 'typescript', tsx: 'tsx', py: 'python', rb: 'ruby', rs: 'rust', go: 'go', md: 'markdown', sh: 'bash', yml: 'yaml', yaml: 'yaml', json: 'json', css: 'css', html: 'html', swift: 'swift', sql: 'sql' };

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { brotliCompress } from 'node:zlib';
 import { defineConfig } from 'vite';
 
 // The terminal app, for every computer it runs on. Without Go on this computer the web app is built and the terminal app is left out.
@@ -21,4 +22,12 @@ let out; const mark = {
   name: 'mark', apply: 'build', configResolved(c) { out = c.build.outDir; },
   closeBundle: { order: 'post', sequential: true, handler() { const to = resolve('web', out); const h = createHash('sha256'); for (const f of [...walk('server'), ...walk('cli'), 'bin/qowdi.js', 'package.json', join(to, 'index.html')]) h.update(readFileSync(f)); writeFileSync(join(to, 'build.json'), JSON.stringify({ id: h.digest('hex').slice(0, 16) })); } },
 };
-export default defineConfig({ root: 'web', plugins: [react(), terminal, mark], build: { outDir: 'dist', emptyOutDir: true, assetsInlineLimit: 0, rolldownOptions: { input: ['web/index.html', 'web/demo.html', 'web/site.html'].map((f) => resolve(f)) } }, server: { proxy: { '/api': 'http://localhost:4747', '/v1': 'http://localhost:4747' } } });
+// Files are sent compressed, also at home where nothing in between does that. Made once here, so the server has no work on it.
+const shrink = {
+  name: 'shrink', apply: 'build',
+  async closeBundle() { await Promise.all(walk(resolve('web', out)).filter((f) => /\.(js|css|html|svg|json)$/.test(f) && statSync(f).size > 2000).map(async (f) => writeFileSync(`${f}.br`, await promisify(brotliCompress)(readFileSync(f))))); },
+};
+// Notes in an answer ("Tip", "Warning") use five icons, but their library brings every icon of GitHub: more than a megabyte.
+const ICONS = ['info', 'report', 'alert', 'light-bulb', 'stop'];
+const icons = { name: 'icons', enforce: 'pre', transform: { filter: { id: /@primer\/octicons\/build\/data\.json$/ }, handler(code) { const all = JSON.parse(code); return { code: JSON.stringify(Object.fromEntries(ICONS.map((k) => [k, all[k]]))), map: null }; } } };
+export default defineConfig({ root: 'web', plugins: [icons, react(), terminal, shrink, mark], build: { outDir: 'dist', emptyOutDir: true, assetsInlineLimit: 0, rolldownOptions: { input: ['web/index.html', 'web/demo.html', 'web/site.html'].map((f) => resolve(f)) } }, server: { proxy: { '/api': 'http://localhost:4747', '/v1': 'http://localhost:4747' } } });
