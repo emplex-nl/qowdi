@@ -20,6 +20,8 @@ jobs:
         with:
           go-version-file: cli/go.mod
           cache-dependency-path: cli/go.sum
+      # Changing a part of a picture needs it.
+      - run: command -v ffmpeg || { [ "$RUNNER_OS" = macOS ] && brew install -q ffmpeg || { sudo apt-get update -q && sudo apt-get install -qy ffmpeg; }; }
       - run: npm ci
       - run: npm run check 2>&1 | tee check.log
         shell: bash
