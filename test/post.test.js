@@ -161,3 +161,38 @@ test('the other way to send stays, and without a domain the port is closed', asy
   await new Promise((ok) => taken.listen(k, ok)); config.mail.port = k; const w = await m.change(db.get('SELECT * FROM mailboxes WHERE id=?', box.id), { enabled: true }); assert.match(w.problem, /Another program/); taken.close(); await new Promise((r) => setTimeout(r, 50)); await post.settle(); assert.equal(post.listening(), k);
   await m.remove(box); assert.equal(post.listening(), 0); assert.equal(db.get('SELECT COUNT(*) n FROM mail_queue').n, 0); assert.ok(existsSync(join(home, 'tls', 'mail-cert.pem')));
 });
+
+test('a new agent gets a managed address and receives mail through the Worker hook', async (t) => {
+  const domain = 'managed.example.com';
+  const address = `jo@${domain}`;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (!String(url).startsWith('https://api.cloudflare.com/')) throw new Error('Unexpected request');
+    if (options.method !== 'POST') return Response.json({ success: true, result: [] });
+    const rule = JSON.parse(options.body);
+    assert.deepEqual(rule.matchers, [{ type: 'literal', field: 'to', value: address }]);
+    assert.deepEqual(rule.actions, [{ type: 'worker', value: ['mail-worker'] }]);
+    return Response.json({ success: true });
+  });
+  const settings = { QOWDI_ROUTING_DOMAIN: domain, QOWDI_ROUTING_ZONE: 'a'.repeat(32), QOWDI_ROUTING_WORKER: 'mail-worker', QOWDI_ROUTING_TOKEN: 'test-token' };
+  const oldHosts = config.publicHosts;
+  t.after(() => {
+    for (const key of Object.keys(settings)) delete process.env[key];
+    config.publicHosts = oldHosts;
+  });
+  Object.assign(process.env, settings);
+  config.publicHosts = ['mail.example.com'];
+  const { createAgent } = await import('../server/agents.js');
+  const agent = createAgent(user.id, { name: 'Jo' });
+  const mailbox = await m.make(user, { kind: 'domain', domain });
+  const link = await m.link(agent, { mailboxId: mailbox.id, address, watch: false });
+  assert.equal(m.linksOf(agent)[0].address, address);
+  const token = /\/api\/mail\/in\/([\w-]+)/.exec(mailbox.worker)[1];
+  await m.receive({
+    params: { token },
+    req: { headers: { 'x-mail-to': link.address } },
+    raw: async () => Buffer.from(letter({ to: address, subject: 'Mailbox setup' })),
+    send: (status) => assert.equal(status, 200),
+  });
+  assert.equal(last().address, address);
+  assert.equal(last().subject, 'Mailbox setup');
+});

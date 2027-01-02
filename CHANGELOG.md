@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0, 2 January 2027
+
+- **Server access.** A switch on the page of an agent, under Permissions. That agent can then use the whole computer that runs Qowdi: files anywhere, commands without a fence, and on a Mac also the screen, the mouse and the keyboard. It is off for every agent, and only you can turn it on. On a Mac the page also shows which permissions macOS still needs from you.
+- **Order your agents.** Drag them in the sidebar, or put them in folders. The three dots next to an agent or a folder do the same without dragging.
+- **The sidebar folds** to a narrow strip with icons and faces, so you still see who needs you. Folders and the list of agents fold too.
+- **The mailbox of an agent opens next to the chat.** Read and search its mail there. Looking changes nothing in the mailbox.
+- **Swiping on a phone follows your finger.** The page moves along with the menu, and it goes on at the speed you let go.
+- **More on a phone.** Projects, pictures and the rest are behind *More* in the menu, so your agents are in view at once.
+- **A new agent can get a mailbox right away.** Tick *Connect a mailbox* when you make it. With a domain at Cloudflare, Qowdi can also make the mail route for each address itself, once you have set that up.
+- Back on the page of an agent goes to your chat with that agent.
+
 ## 1.0.1, 2 January 2027
 
 - **Say goodbye and the call ends.** The agent says goodbye too and then hangs up. Say something more before that, and it stays on the line.

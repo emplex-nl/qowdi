@@ -5,6 +5,7 @@ import { join, sep } from 'node:path';
 import * as agentLoop from './agent.js';
 import { boardApi, dropWorker } from './board.js';
 import { dropMate, teamApi } from './team.js';
+import { deskState } from './desk.js';
 import { dropFiles, filesApi } from './agentfiles.js';
 import { TRUST, agentFields, cleanLook, createAgent, madeBy } from './agents.js';
 import { createKey, createUser, hasUser, openSession, signIn } from './auth.js';
@@ -49,6 +50,7 @@ import { pluginApi, pluginsOf } from './plugins.js';
 import { calendarApi } from './calendar.js';
 import { closeRoom, tabsApi } from './tabs.js';
 import * as vault from './vault.js';
+import { leaf, leafView, peek } from './mail.js';
 import * as mailboxes from './mailboxes.js';
 import { check as checkRecords, isHere, postApi } from './post.js';
 import { restart, terminalFor, updates } from './updates.js';
@@ -60,7 +62,8 @@ const atHome = (c) => c.home;
 const https = (c) => c.secure;
 const previews = new Map();
 
-const agentView = (a) => ({ id: a.id, name: a.name, role: a.role, instructions: a.instructions, look: cleanLook(parse(a.look)), voice: a.voice, trust: a.trust, pay: !!a.pay, proactive: !!a.proactive, madeBy: madeBy(a), models: modelsOf(a), use: agentUse(a), ...(a.plain && { plain: true }) });
+const agentView = (a) => ({ id: a.id, name: a.name, role: a.role, instructions: a.instructions, look: cleanLook(parse(a.look)), voice: a.voice, trust: a.trust, pay: !!a.pay, server: !!a.server, folder: a.folder, proactive: !!a.proactive, madeBy: madeBy(a), models: modelsOf(a), use: agentUse(a), ...(a.plain && { plain: true }) });
+const foldersOf = (userId) => parse(get('SELECT folders FROM users WHERE id=?', userId).folders, []);
 // Without an agent: a plain chat, session, goal or schedule
 const agentFor = (c, b) => b.agentId ? own('agents', c, text(b.agentId)) : plainOf(c.user.id);
 const realAgent = (c) => { const a = own('agents', c); if (a.plain) fail(404, 'That agent does not exist.'); return a; };
@@ -133,7 +136,7 @@ export const api = {
   ...contextApi,
   ...tabsApi, ...gardenApi,
   'POST /api/sign-out'(c) { run('DELETE FROM sessions WHERE hash=?', c.user.hash); setCookie(c, ''); c.send(200, { ok: true }); },
-  async 'GET /api/me'(c) { c.send(200, { user: { name: c.user.name, email: c.user.email, avatar: avatarOf(c.user.id), look: parse(get('SELECT look FROM users WHERE id=?', c.user.id).look, null) }, agents: all('SELECT * FROM agents WHERE user_id=? AND plain=0 ORDER BY created', c.user.id).map(agentView), plain: agentView(plainOf(c.user.id)), status: await status(c.user.id), unseen: get('SELECT COUNT(*) n FROM feed WHERE user_id=? AND seen=0', c.user.id).n, needs: needs(c.user.id) }); },
+  async 'GET /api/me'(c) { c.send(200, { user: { name: c.user.name, email: c.user.email, avatar: avatarOf(c.user.id), look: parse(get('SELECT look FROM users WHERE id=?', c.user.id).look, null) }, agents: all('SELECT * FROM agents WHERE user_id=? AND plain=0 ORDER BY place,created', c.user.id).map(agentView), folders: foldersOf(c.user.id), plain: agentView(plainOf(c.user.id)), status: await status(c.user.id), unseen: get('SELECT COUNT(*) n FROM feed WHERE user_id=? AND seen=0', c.user.id).n, needs: needs(c.user.id) }); },
   async 'POST /api/password'(c) {
     const b = await c.json(); await signIn(c.user.email, b.current, 'home'); const { checkPassword, hashPassword } = await import('./auth.js'); checkPassword(b.next);
     update('users', c.user.id, { pw: await hashPassword(b.next) }); run('DELETE FROM sessions WHERE user_id=? AND hash<>?', c.user.id, c.user.hash); c.send(200, { ok: true });
@@ -154,6 +157,16 @@ export const api = {
   async 'POST /api/agents'(c) { const b = await c.json(); c.send(200, agentView(createAgent(c.user.id, b, b.models ? { models: agentModels(c.user.id, b.models) } : {}))); },
   async 'PATCH /api/agents/:id'(c) { const a = realAgent(c); const b = await c.json(); update('agents', c.params.id, { ...agentFields(b, true), ...(b.models && { models: agentModels(c.user.id, b.models, a) }) }); if (b.models) learnVoices(); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, agentView(own('agents', c))); },
   async 'DELETE /api/agents/:id'(c) { const a = realAgent(c); const mine = all('SELECT id,place FROM threads WHERE agent_id=?', a.id); for (const t of mine) { stopThread(t.id); apps.stop(t.id); closeTerminal(t.id); } await browser.closeBrowser(a.id); await dropFiles(a); dropMate(a); dropWorker(a); closeRoom(c.user.id, a.id); run('DELETE FROM agents WHERE id=?', a.id); await rm(join(HOME, 'profiles', a.id), { recursive: true, force: true }); for (const t of mine) if (t.place === 'cloud') await removeSandbox(t.id); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, { ok: true }); },
+
+  // The order in the side bar, and the folders there. What is not in the list keeps its folder and comes last.
+  async 'PUT /api/agents/order'(c) {
+    const b = await c.json(); if (!Array.isArray(b.folders) || !Array.isArray(b.agents)) fail(400, 'Send the folders and the agents.'); if (b.folders.length > 50) fail(400, 'There is room for 50 folders.');
+    const folders = []; for (const f of b.folders) { const key = text(f?.id, 40); const name = text(f?.name, 40); if (!/^[\w-]+$/.test(key) || folders.some((x) => x.id === key)) fail(400, 'That folder is not right.'); if (!name) fail(400, 'Give the folder a name.'); folders.push({ id: key, name }); }
+    const mine = all('SELECT id,folder FROM agents WHERE user_id=? AND plain=0 ORDER BY place,created', c.user.id); const known = new Map(mine.map((a) => [a.id, a])); const list = []; const there = (k) => folders.some((f) => f.id === k) ? k : '';
+    for (const a of b.agents) { const key = text(a?.id, 40); if (!known.delete(key)) continue; list.push({ id: key, folder: there(text(a.folder, 40)) }); } for (const a of known.values()) list.push({ id: a.id, folder: there(a.folder) });
+    run('BEGIN IMMEDIATE'); try { update('users', c.user.id, { folders: JSON.stringify(folders) }); list.forEach((a, i) => update('agents', a.id, { folder: a.folder, place: i + 1 })); run('COMMIT'); } catch (e) { run('ROLLBACK'); throw e; }
+    emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, { folders, agents: list });
+  },
 
   // Chats
   // One conversation per agent: its chats in order, a few at a time, from just before one chat back to another
@@ -242,11 +255,17 @@ export const api = {
   // Paying without asking. Only here, only for somebody who is signed in to the app, and only with the yes of the dialog that says what it means.
   async 'POST /api/agents/:id/pay'(c) { const a = realAgent(c); const b = await c.json(); if (typeof b.on !== 'boolean') fail(400, 'Say on or off.'); if (b.on && b.sure !== true) fail(400, 'Confirm this first.'); update('agents', a.id, { pay: b.on ? 1 : 0 });
     insert('audit', { user_id: c.user.id, agent_id: a.id, thread_id: '', tool: 'pay_setting', access: 'owner', title: b.on ? 'Turned on paying without asking' : 'Turned off paying without asking', status: 'done', created: now() }); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, { pay: b.on }); },
+  // The whole computer, in the same way.
+  async 'GET /api/agents/:id/server'(c) { c.send(200, await deskState(realAgent(c))); },
+  async 'POST /api/agents/:id/server'(c) { const a = realAgent(c); const b = await c.json(); if (typeof b.on !== 'boolean') fail(400, 'Say on or off.'); if (b.on && b.sure !== true) fail(400, 'Confirm this first.'); update('agents', a.id, { server: b.on ? 1 : 0 });
+    insert('audit', { user_id: c.user.id, agent_id: a.id, thread_id: '', tool: 'server_setting', access: 'owner', title: b.on ? 'Turned on server access' : 'Turned off server access', status: 'done', created: now() }); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, { server: b.on }); },
+  // macOS asks on the screen of the server itself; only somebody there can say yes.
+  async 'POST /api/agents/:id/server/ask'(c) { const a = realAgent(c); if (!a.server) fail(400, 'Turn on server access first.'); c.send(200, await deskState(a, true)); },
   'DELETE /api/schedules/:id'(c) { const s = own('schedules', c); if (s.thread_id) agentLoop.stopTurn(s.thread_id); run('DELETE FROM schedules WHERE id=?', s.id); emit(c.user.id, 'changed', { what: 'schedules' }); c.send(200, { ok: true }); },
 
   // Files, pictures, voice
   async 'POST /api/files'(c) { const bytes = await c.raw(25_000_000); if (!bytes.length) fail(400, 'That file is empty.'); c.send(200, await saveFile(c.user.id, { name: decodeURIComponent(c.req.headers['x-name'] || 'file'), bytes, source: 'upload' })); },
-  'GET /api/files': (c) => c.send(200, all("SELECT id,name,mime,size,source,prompt,created FROM files WHERE user_id=? AND agent_id='' AND source<>'part' ORDER BY created DESC LIMIT 300", c.user.id)),
+  'GET /api/files': (c) => c.send(200, all("SELECT id,name,mime,size,source,prompt,created FROM files WHERE user_id=? AND agent_id='' AND source NOT IN ('part','desktop') ORDER BY created DESC LIMIT 300", c.user.id)),
   async 'GET /api/files/:id'(c) { const f = own('files', c); const safe = /^(image|audio)\//.test(f.mime); const b = await readFile(f.path).catch(() => fail(404, 'That file is gone.')); c.bytes(b, safe ? f.mime : 'application/octet-stream', { 'Cache-Control': 'private, max-age=31536000, immutable', 'Content-Security-Policy': "sandbox; default-src 'none'", 'Content-Disposition': `${safe && !c.query.has('download') ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}` }); },
   async 'DELETE /api/files/:id'(c) { const f = own('files', c); if (f.agent_id) fail(400, 'Delete this file on the page of the agent.'); run('DELETE FROM files WHERE id=?', f.id); await rm(f.path, { force: true }); await rm(`${f.path}.txt`, { force: true }); run('DELETE FROM studio_pictures WHERE id=? AND user_id=?', f.id, c.user.id); c.send(200, { ok: true }); },
   async 'POST /api/images'(c) { const b = await c.json(); const [width, height] = b.shape === 'wide' ? [1152, 864] : b.shape === 'tall' ? [864, 1152] : [1024, 1024]; c.send(200, await make(c.user.id, { prompt: text(b.prompt, 2000), ...(b.edit && { sources: [text(b.edit)], parent: text(b.edit) }) }, { width, height })); },
@@ -298,8 +317,12 @@ export const api = {
   'GET /api/connectors/:id/mail': (c) => c.send(200, mailboxes.guess(own('connectors', c))),
   'GET /api/mail': (c) => c.send(200, mailboxes.allLinks(c.user)),
   'GET /api/agents/:id/mail': (c) => c.send(200, mailboxes.linksOf(realAgent(c))),
-  async 'POST /api/agents/:id/mail'(c) { c.send(200, mailboxes.link(realAgent(c), await c.json())); },
-  async 'PATCH /api/mail/:id'(c) { c.send(200, mailboxes.changeLink(own('mailbox_agents', c), await c.json())); },
+  // Its mail, to read next to the chat
+  async 'GET /api/agents/:id/mail/:link/messages'(c) { c.send(200, await peek(realAgent(c), c.params.link, c.query.get('q') || '')); },
+  async 'GET /api/agents/:id/mail/:link/messages/:key'(c) { c.send(200, leafView(await leaf(realAgent(c), c.params.link, c.params.key))); },
+  async 'GET /api/agents/:id/mail/:link/messages/:key/files/:n'(c) { const m = await leaf(realAgent(c), c.params.link, c.params.key, true); const f = m.files[Number(c.params.n)] || fail(404, 'This attachment is not there any more.'); c.bytes(Buffer.from(f.content), 'application/octet-stream', { 'Cache-Control': 'no-store', 'Content-Security-Policy': "sandbox; default-src 'none'", 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name || 'file')}` }); },
+  async 'POST /api/agents/:id/mail'(c) { c.send(200, await mailboxes.link(realAgent(c), await c.json())); },
+  async 'PATCH /api/mail/:id'(c) { c.send(200, await mailboxes.changeLink(own('mailbox_agents', c), await c.json())); },
   'DELETE /api/mail/:id'(c) { mailboxes.unlink(own('mailbox_agents', c)); c.send(200, { ok: true }); },
   'GET /api/automations': (c) => c.send(200, all('SELECT * FROM automations WHERE user_id=? ORDER BY enabled DESC,created DESC', c.user.id).map((a) => automations.view(a))),
   async 'POST /api/automations'(c) { c.send(200, await automations.make(c.user, await c.json())); },

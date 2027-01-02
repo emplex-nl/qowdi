@@ -19,6 +19,7 @@ export async function call(method, path, body, { raw, headers, signal, keepalive
 export const get = async (path, o) => (await call('GET', path, undefined, o)).json();
 export const post = async (path, body = {}, o) => (await call('POST', path, body, o)).json();
 export const patch = async (path, body) => (await call('PATCH', path, body)).json();
+export const put = async (path, body) => (await call('PUT', path, body)).json();
 export const del = async (path) => (await call('DELETE', path)).json();
 export const upload = (file) => post('files', file, { raw: true, headers: { 'X-Name': encodeURIComponent(file.name || 'file') } });
 
@@ -77,6 +78,8 @@ addEventListener('popstate', moved);
 export const last = { chat: '/', code: '/code' };
 // Without an agent the work belongs to the plain assistant
 export const agentOf = (me, id) => !id || id === me.plain.id ? me.plain : me.agents.find((a) => a.id === id);
+// The conversation you have with an agent: the newest one, or a first one
+export const chatOf = (threads, id) => { const t = (threads || []).filter((x) => x.agentId === id && x.kind !== 'code' && !x.project).sort((x, y) => y.created - x.created)[0]; return !t ? `/chat/new/${id}` : t.task ? `/tasks/${t.task}` : `/chat/${t.id}`; };
 export const useMode = () => { const path = useRoute(); const mode = /^\/code(\/|$)/.test(path) ? 'code' : /^\/($|(chat|agent|projects|pictures|tasks|watching|garden|board|calendar)(\/|$))/.test(path) ? 'chat' : ''; useEffect(() => { if (!mode) return; localStorage.mode = mode; if (mode === 'code' || /^\/($|chat)/.test(path)) last[mode] = path; }, [path, mode]); return mode || (localStorage.mode === 'code' ? 'code' : 'chat'); };
 export const go = (to, { replace } = {}) => { if (to === location.pathname + location.search) return; history[replace ? 'replaceState' : 'pushState']({ inside: true }, '', to); moved(); };
 export const back = (to) => { if (history.state?.inside) history.back(); else go(to, { replace: true }); };

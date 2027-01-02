@@ -11,7 +11,7 @@ const doors = new Set(); const hash = (s) => createHash('sha256').update(String(
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']; const NEWEST = '2026-07-28'; // the last one is what comes over ACP
 const BEAT = 15_000; // a sign of life while the user thinks about a question
 const WAIT = 'wait_for_tool';
-const text = (t, isError = false) => ({ content: [{ type: 'text', text: t }], ...(isError && { isError }) });
+const text = (t, isError = false, image) => ({ content: [{ type: 'text', text: t }, ...(image ? [{ type: 'image', data: image.bytes.toString('base64'), mimeType: image.mime }] : [])], ...(isError && { isError }) });
 
 // `patience` is how long the program waits for one tool, in ms. After that it gets a number to ask again with. 0 is as long as it takes.
 export function makeDoor({ userId, threadId, agentId }) {
@@ -44,7 +44,7 @@ export function makeDoor({ userId, threadId, agentId }) {
         work = line = line.then(async () => { if (now !== turn || both.aborted) return { text: 'Stopped.', failed: true }; try { return await turn.use(p.name, args, both); } catch (e) { return { text: e.message, failed: true }; } }).finally(() => running.delete(key));
       }
       const r = await soon(work, patience); if (!door.live) return no(-32001, 'This answer is over.');
-      if (r) { if (p.name === WAIT) late.delete(String(args.id)); return ok(text(r.text, r.failed)); }
+      if (r) { if (p.name === WAIT) late.delete(String(args.id)); return ok(text(r.text, r.failed, r.image)); }
       const id = p.name === WAIT ? String(args.id) : randomBytes(4).toString('hex'); late.set(id, work);
       return ok(text(`Not finished yet. It may be waiting for the user. Call ${WAIT} with id "${id}" now and go on when you have the result. Do not call ${p.name === WAIT ? 'the tool' : p.name} again for this.`));
     },

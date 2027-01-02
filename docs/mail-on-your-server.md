@@ -49,3 +49,23 @@ In `config.json`, only needed when the standard does not fit:
 ```
 
 `port` is where Qowdi listens, `host` the name of the mail server, and `ip` the public address when it cannot be found out.
+
+## Automatic Cloudflare routes for agent addresses
+
+For a mailbox using Qowdi's generated Cloudflare Worker, enable Email Routing for
+the sender domain and deploy that Worker once. Set these environment variables
+for the Qowdi server:
+
+| Variable | Value |
+| --- | --- |
+| `QOWDI_ROUTING_DOMAIN` | Exact mailbox domain, such as `agents.example.com` |
+| `QOWDI_ROUTING_ZONE` | Cloudflare zone ID for `example.com` |
+| `QOWDI_ROUTING_WORKER` | Name of the deployed Worker |
+| `QOWDI_ROUTING_TOKEN` | API token with Email Routing Rules Write, scoped to this zone |
+
+Keep the token in the service's secret configuration. Use **Domain** for the
+mailbox, rather than **Mail on this server**. Qowdi creates or reuses the
+Cloudflare rule when you assign an address to an agent. If another rule already
+owns the address, Qowdi reports the conflict. Removing an address from Qowdi
+makes the Worker reject mail for that address. Remove any unused rule in
+Cloudflare if you need to reclaim rule capacity.

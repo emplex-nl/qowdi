@@ -1,5 +1,6 @@
 // The board: cards in columns, for the user and the agents together. A card for an agent that comes into a "picks up" column becomes a long task.
 // Only what happens there starts work. Cards that already lie there, or switching the board on, start nothing.
+import { mayServer } from './desk.js';
 import { all, get, id, insert, now, parse, run, update } from './db.js';
 import { emit } from './bus.js';
 import { TRUST } from './agents.js';
@@ -12,6 +13,7 @@ import { ACTIVE, onTaskAgain, onTaskEnd, startTask, stopTask, wake } from './tas
 run('CREATE TABLE IF NOT EXISTS boards(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created INTEGER NOT NULL)');
 run("CREATE TABLE IF NOT EXISTS board_columns(id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, user_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '[]', cap INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL)");
 run("CREATE TABLE IF NOT EXISTS board_cards(id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, user_id TEXT NOT NULL, column_id TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '', files TEXT NOT NULL DEFAULT '[]', pos INTEGER NOT NULL DEFAULT 0, ready INTEGER NOT NULL DEFAULT 0, goal_id TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT '', trust TEXT NOT NULL DEFAULT '', pay INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL, updated INTEGER NOT NULL)");
+if (!all('PRAGMA table_info(board_cards)').some((c) => c.name === 'server')) run('ALTER TABLE board_cards ADD COLUMN server INTEGER NOT NULL DEFAULT 0');
 run('CREATE TABLE IF NOT EXISTS board_notes(id INTEGER PRIMARY KEY, card_id TEXT NOT NULL REFERENCES board_cards(id) ON DELETE CASCADE, user_id TEXT NOT NULL, kind TEXT NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL, created INTEGER NOT NULL)');
 run('CREATE INDEX IF NOT EXISTS cards_of ON board_cards(board_id,column_id,pos)');
 
@@ -57,17 +59,17 @@ function begin(card) {
   const old = goalOf(card); if (old && ACTIVE.includes(old.status)) return false;
   // A card an agent wrote never gives the one who takes it more freedom than its writer has, and neither for paying.
   const trust = card.trust ? TRUST[Math.max(0, Math.min(TRUST.indexOf(agent.trust), TRUST.indexOf(card.trust)))] : '';
-  if (old && old.agent_id === agent.id) { if (trust) update('threads', old.thread_id, { trust }); update('goals', old.id, { pay: card.pay }); update('board_cards', card.id, { ready: 0 }); say(old.thread_id, brief(card, true), { auto: 'Back from the board' }); wake(old.thread_id); return true; }
-  let g; try { g = startTask({ agent, title: card.title, text: brief(card), origin: card.origin || 'board', trust, pay: card.pay, card: card.id, by: card.trust ? 'agent' : 'user' }); } catch { return false; }
+  if (old && old.agent_id === agent.id) { if (trust) update('threads', old.thread_id, { trust }); update('goals', old.id, { pay: card.pay }); update('threads', old.thread_id, { server: card.server }); update('board_cards', card.id, { ready: 0 }); say(old.thread_id, brief(card, true), { auto: 'Back from the board' }); wake(old.thread_id); return true; }
+  let g; try { g = startTask({ agent, title: card.title, text: brief(card), origin: card.origin || 'board', trust, pay: card.pay, server: card.server, card: card.id, by: card.trust ? 'agent' : 'user' }); } catch { return false; }
   update('board_cards', card.id, { ready: 0, goal_id: g.id }); if (doing) place(card, doing); note(card, 'event', agent.id, 'started on this'); return true;
 }
 // Room came free: the cards that were waiting for it go in order.
 const next = (userId) => { for (const c of all('SELECT * FROM board_cards WHERE user_id=? AND ready=1 ORDER BY updated', userId)) begin(c); };
 // Somebody put a card here, now. This is the only way work begins.
-function arrived(card, who, { trust = '', pay = who === 'me' ? 1 : 0 } = {}) {
+function arrived(card, who, { trust = '', pay = who === 'me' ? 1 : 0, server = who === 'me' ? 1 : 0 } = {}) {
   const col = get('SELECT * FROM board_columns WHERE id=?', card.column_id);
   if (!card.who) { const t = taker(col, card.user_id); if (t) { update('board_cards', card.id, { who: t }); note(card, 'event', who, `gave this to ${t === 'me' ? 'you' : nameOf(t)}`); } }
-  update('board_cards', card.id, { ready: col.kind === 'pickup' ? 1 : 0, trust, pay }); begin(cardOf(card.id)); changed(card.user_id);
+  update('board_cards', card.id, { ready: col.kind === 'pickup' ? 1 : 0, trust, pay, server }); begin(cardOf(card.id)); changed(card.user_id);
 }
 function create(userId, b, who, { origin = '', ...free } = {}) {
   const board = boardOf(userId); const cols = columnsOf(board); const col = b.columnId ? cols.find((c) => c.id === b.columnId) || fail(404, 'That column does not exist any more.') : cols[0];
@@ -143,9 +145,9 @@ const personBy = (c, name) => { const n = String(name ?? '').trim().toLowerCase(
 // Work on a card does not start other cards, so agents cannot keep each other going without the user.
 const calm = (c, col) => { if (col.kind === 'pickup' && c.thread.kind === 'goal') throw new Error(`A card in ${col.name} starts work right away, and that is not possible from a background task. Put it in another column; the user decides when it starts.`); };
 const from = (c) => c.thread.origin?.startsWith('mail') ? c.thread.origin : c.thread.automation ? 'automation' : '';
-const freeOf = (c) => ({ trust: c.thread.trust || c.agent.trust, pay: mayPay(c) ? 1 : 0 });
+const freeOf = (c) => ({ trust: c.thread.trust || c.agent.trust, pay: mayPay(c) ? 1 : 0, server: mayServer(c) ? 1 : 0 });
 // What an agent writes on a card of somebody else counts too: a mail stays a mail, and a card that waits for its turn gets no more freedom than who changed it.
-const touch = (c, k) => { const f = freeOf(c); const least = k.trust ? TRUST[Math.max(0, Math.min(TRUST.indexOf(f.trust), TRUST.indexOf(k.trust)))] : f.trust; const o = { ...(from(c) && !k.origin.startsWith('mail') && { origin: from(c) }), ...(k.ready && { trust: least, pay: Math.min(k.pay, f.pay) }) }; if (Object.keys(o).length) update('board_cards', k.id, o); return mine(c, k.id); };
+const touch = (c, k) => { const f = freeOf(c); const least = k.trust ? TRUST[Math.max(0, Math.min(TRUST.indexOf(f.trust), TRUST.indexOf(k.trust)))] : f.trust; const o = { ...(from(c) && !k.origin.startsWith('mail') && { origin: from(c) }), ...(k.ready && { trust: least, pay: Math.min(k.pay, f.pay), server: Math.min(k.server, f.server) }) }; if (Object.keys(o).length) update('board_cards', k.id, o); return mine(c, k.id); };
 const schema = (properties, required) => ({ type: 'object', properties, required });
 const edits = (c, a) => ({ ...(a.title !== undefined && { title: a.title }), ...(a.text !== undefined && { text: a.text }), ...(a.assignee !== undefined && { who: personBy(c, a.assignee) }), ...(a.due !== undefined && { due: a.due }), ...(a.label !== undefined && { label: a.label }) });
 const CARD = { title: S('What has to happen, in a few words'), text: S('Everything somebody needs to do it'), assignee: S('Name of an agent, "user" for the user, or empty for nobody'), due: S('Date, 2030-05-01'), label: S('One short word') };

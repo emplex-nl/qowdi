@@ -27,7 +27,7 @@ export const agentFields = (b, partial) => {
   if (b.proactive !== undefined) { o.proactive = b.proactive ? 1 : 0; if (b.proactive) o.checked = now(); }
   return o;
 };
-export function createAgent(userId, b, more = {}) { const row = { id: id(), user_id: userId, created: now(), proactive: 1, checked: now(), ...agentFields(b), ...more }; insert('agents', row); emit(userId, 'changed', { what: 'agents' }); return get('SELECT * FROM agents WHERE id=?', row.id); }
+export function createAgent(userId, b, more = {}) { const row = { id: id(), user_id: userId, created: now(), proactive: 1, checked: now(), place: get('SELECT COALESCE(MAX(place),0)+1 n FROM agents WHERE user_id=?', userId).n, ...agentFields(b), ...more }; insert('agents', row); emit(userId, 'changed', { what: 'agents' }); return get('SELECT * FROM agents WHERE id=?', row.id); }
 
 // Agents that make agents. They hand on nothing: a new one starts with asking for everything, without money, vault, mail or memories.
 const A_DAY = 5; const MOST = 30;
@@ -35,7 +35,7 @@ const FIELDS = ['name', 'role', 'instructions', 'shape', 'color', 'voice', 'proa
 export const mayMake = (agent, thread) => !thread.automation && !/^(mail|automation|plan|team|board-mail)/.test(thread.origin || '') && (thread.kind === 'chat' || (thread.kind === 'goal' && !agent.made_by));
 function check(c, a, making) {
   if (c.depth || c.meta?.keyId || !mayMake(c.agent, c.thread)) throw new Error('This can only be done in a chat or task of the user.');
-  const odd = Object.keys(a).filter((k) => !FIELDS.includes(k)); if (odd.length) throw new Error(`${odd.join(', ')} cannot be set here. Only the user decides about permissions, paying, the vault and mail, on the page of the agent.`);
+  const odd = Object.keys(a).filter((k) => !FIELDS.includes(k)); if (odd.length) throw new Error(`${odd.join(', ')} cannot be set here. Only the user decides about permissions, server access, paying, the vault and mail, on the page of the agent.`);
   if (making && get("SELECT COUNT(*) n FROM audit WHERE user_id=? AND tool='create_agent' AND status='done' AND created>?", c.agent.user_id, now() - 24 * 3600_000).n >= A_DAY) throw new Error(`Agents can make ${A_DAY} new agents a day. The user can make more on the Agents page.`);
   if (making && get("SELECT COUNT(*) n FROM agents WHERE user_id=? AND made_by<>''", c.agent.user_id).n >= MOST) throw new Error(`There are already ${MOST} agents made by agents. The user can delete some, or make one on the Agents page.`);
   if (a.voice && voices().length && !voices().includes(a.voice)) throw new Error(`Pick one of these voices: ${voices().slice(0, 40).join(', ')}.`);
@@ -53,7 +53,7 @@ export const makerTools = {
     title(a, c) { check(c, a, true); return `Make a new agent: ${text(a.name, 40)}`; },
     detail: (a) => { const p = preview(agentFields(fields(a))); return { note: 'It asks before everything it does, and has no vault, mail or money until you give it that.', agent: p, code: plain(p) }; },
     run(c, a) {
-      check(c, a, true); const row = createAgent(c.agent.user_id, fields(a), { trust: 'ask', pay: 0, made_by: c.agent.id }); c.card({ type: 'agent', id: row.id, title: row.name });
+      check(c, a, true); const row = createAgent(c.agent.user_id, fields(a), { trust: 'ask', pay: 0, server: 0, made_by: c.agent.id }); c.card({ type: 'agent', id: row.id, title: row.name });
       if (text(a.first_task, 8000)) startTask({ agent: row, title: text(a.first_task, 60), text: text(a.first_task, 8000), threadId: newThread(row, { title: 'First task' }).id, origin: 'plan', by: 'agent' });
       return `${row.name} is there, in the sidebar of the user.${a.first_task ? ' It started on its first task.' : ''} You can brief it through message_teammate. Tell the user in one sentence, and that permissions, vault and mail are on its page.`;
     } },

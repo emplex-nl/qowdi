@@ -21,7 +21,7 @@ You chat with it, call it, let it browse, have it make pictures, give it work fo
 - **Code on your server.** Name a GitHub repository. The agent works on its own copy in a sandbox and ends in a pull request.
 - **A vault for each agent.** Logins, cards and keys it can use without ever seeing them. Each one works on its own site only, and paying always asks you first.
 - **Makes accounts for you.** “Make an account for me at X”: the agent opens the sign-up page, makes a strong password it never sees, confirms the address and signs in to check. A captcha or phone check is handed to you with one button. Without a mailbox it asks you for the code.
-- **Mailboxes.** Give an agent a mailbox: Gmail, iCloud, Zoho, Fastmail, Yahoo, any IMAP server, an MCP server, or an address on your own domain. For a domain, Qowdi can [receive and send the mail itself](docs/mail-on-your-server.md), next to the mail server you already have. It starts when mail comes in, tells you what matters and writes back when you allow it.
+- **Mailboxes.** Give an agent a mailbox: Gmail, iCloud, Zoho, Fastmail, Yahoo, any IMAP server, an MCP server, or an address on your own domain. For a domain, Qowdi can [receive and send the mail itself](docs/mail-on-your-server.md), next to the mail server you already have. Read its mail next to the chat. It starts when mail comes in, tells you what matters and writes back when you allow it.
 - **Automations.** Coding tasks that start by themselves: at set times, on a push, a pull request, an issue, failed checks or a release.
 - **One list of sessions.** Start on the phone, go on in the terminal. Every session shows where it runs and where it was started.
 - **Projects.** Chats, files and instructions that belong together.
@@ -33,6 +33,7 @@ You chat with it, call it, let it browse, have it make pictures, give it work fo
 - **Diagrams, context and details (plugins).** Mermaid diagrams in the chat, and how full a chat is, what it read and what it took.
 - **A board (plugin).** Your own columns, and who picks up what.
 - **Paying is your call.** An agent asks before every payment. You can switch that off for one agent.
+- **Server access, if you want it.** One switch gives one agent the whole computer that runs Qowdi: all files, any command and, on a Mac, the screen, mouse and keyboard. Off by default; read [what that means](SECURITY.md) first.
 - **A calendar (plugin).** Your events and reminders next to everything your agents do. Give an agent a task on a date, and import or export .ics files.
 - **Garden (plugin).** A small pixel garden where your agents live. Grow, fish, collect and decorate, and see who is working or needs you.
 - **Deep research.** Several searches, the sources read in full, and an answer with links.

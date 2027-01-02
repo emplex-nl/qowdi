@@ -20,7 +20,7 @@ let n = 0; const fresh = (p) => `${p}-${Date.now().toString(36)}${++n}`;
 const lines = new Set(); const emit = (type, data) => { for (const l of lines) l.onmessage?.({ data: JSON.stringify({ type, ...data }) }); }; const changed = (what, threadId) => emit('changed', { what, threadId });
 window.EventSource = class { constructor() { this.readyState = 0; setTimeout(() => { if (this.readyState === 2) return; this.readyState = 1; lines.add(this); this.onopen?.({}); }); } close() { this.readyState = 2; lines.delete(this); } };
 
-const settings = { ...d.status }; let agents = d.agents; const skills = SKILLS.slice(0, 3).map((s) => ({ id: s.name, ...s })); let connectors = d.connectors; let keys = d.keys;
+const settings = { ...d.status }; let agents = d.agents; let folders = d.folders; const skills = SKILLS.slice(0, 3).map((s) => ({ id: s.name, ...s })); let connectors = d.connectors; let keys = d.keys;
 const threadOf = (id) => d.threads.find((t) => t.thread.id === id) || (() => { throw new No(404, 'This chat is not there any more. The demo forgets everything when you reload.'); })();
 const waiting = () => d.threads.flatMap((t) => t.approvals.map((a) => ({ ...a, agentId: t.thread.agentId, threadId: t.thread.id })));
 const views = (f = () => true) => d.threads.map((t) => t.thread).filter(f).sort((a, b) => b.updated - a.updated);
@@ -95,7 +95,7 @@ const routes = {
   'GET hello': () => ({ name: 'qowdi', ready: true, setup: false }),
   'GET parts': () => ({ memoryGB: 24, freeGB: 210, keepFreeGB: 20, local: true, work: null, parts: [{ id: 'chat', kind: 'chat', title: 'Chat', name: 'Gemma 4 26B', gb: 15.5, ready: true }] }),
   'GET plugins': () => PLUGINS.map((p) => ({ ...p, on: settings.plugins.includes(p.id) })), 'PATCH plugins/:id'(b, q, id) { settings.plugins = [...settings.plugins.filter((x) => x !== id), ...(b.on ? [id] : [])]; changed('status'); return { ok: true }; },
-  'GET me': () => ({ user: { name: 'Sam', email: 'sam@example.com', avatar: myPicture }, agents, plain: d.plain, status: settings, unseen: d.feed.filter((f) => !f.seen).length, needs: waiting().length + d.goals.filter((g) => g.status === 'blocked').length }),
+  'GET me': () => ({ user: { name: 'Sam', email: 'sam@example.com', avatar: myPicture }, agents, folders, plain: d.plain, status: settings, unseen: d.feed.filter((f) => !f.seen).length, needs: waiting().length + d.goals.filter((g) => g.status === 'blocked').length }),
   'PATCH me': (b) => b.look ? {} : only('Your name stays Sam.'), 'POST sign-out': () => { location.href = HOME; return {}; }, 'POST password': () => only('There is no password here.'),
   'GET threads': (b, q) => views((t) => q.get('kind') === 'all' || t.kind === (q.get('kind') || 'chat')).filter((t) => !t.automation && t.kind !== 'goal'),
   'GET news': () => d.threads.filter((t) => !t.thread.automation).map((t) => ({ id: t.thread.id, kind: t.thread.kind, agentId: t.thread.agentId, project: t.thread.project, updated: t.thread.updated, state: t.approvals.length ? 'needs' : t.thread.busy ? 'working' : t.thread.news || '' })).filter((x) => x.state).sort((a, b) => b.updated - a.updated),
@@ -127,6 +127,7 @@ const routes = {
   'PATCH memories/:id'(b, q, id) { const m = factOf(id); if (b.undo) { const was = m.before.shift(); if (was) Object.assign(m, { text: was.text, from: null }); } else { if (b.text !== undefined) m.text = b.text.trim(); if (b.kind) m.kind = b.kind; if (b.pinned !== undefined) m.pinned = !!b.pinned; } changed('memories'); return m; },
   'DELETE memories/:id'(b, q, id) { factOf(id); for (const k in d.memories) d.memories[k] = d.memories[k].filter((m) => m.id !== id); changed('memories'); return {}; },
   'POST agents'(b) { const a = { ...d.plain, plain: undefined, ...b, look: { shape: 'robot', color: 'blue', ...b.look }, id: fresh('a') }; agents = [...agents, a]; changed('agents'); return a; },
+  'PUT agents/order'(b) { folders = b.folders; const was = agents; agents = b.agents.map(({ id, folder }) => ({ ...was.find((a) => a.id === id), folder })); changed('agents'); return { folders }; },
   'PATCH agents/:id'(b, q, id) { agents = agents.map((a) => a.id === id ? { ...a, ...b } : a); changed('agents'); return agents.find((a) => a.id === id); },
   'DELETE agents/:id'(b, q, id) { agents = agents.filter((a) => a.id !== id); changed('agents'); return {}; },
   'GET activity': () => ({ approvals: waiting(), feed: d.feed, goals: d.goals, schedules: d.schedules }),
@@ -138,6 +139,7 @@ const routes = {
   'PATCH mailboxes/:id'(b, q, id) { const m = d.mailboxes.find((x) => x.id === id); Object.assign(m, { name: b.name || m.name, enabled: b.enabled ?? m.enabled }); if (m.here && b.send) { Object.assign(m.here, { forward: !!b.forward, forwarder: b.forwarder || '', send: b.send }); Object.assign(m, { sends: b.send !== 'none', smtp: b.send === 'relay' ? [b.smtpHost || m.smtp?.[0], Number(b.smtpPort) || 465] : null }); } for (const l of d.mail) if (l.mailboxId === id) Object.assign(l, { enabled: m.enabled, mailbox: m.name }); changed('mailboxes'); return m; },
   'DELETE mailboxes/:id'(b, q, id) { d.mailboxes.splice(d.mailboxes.findIndex((x) => x.id === id), 1); for (let i = d.mail.length; i--;) if (d.mail[i].mailboxId === id) d.mail.splice(i, 1); changed('mailboxes'); return {}; },
   'GET mail': () => d.mail, 'GET agents/:id/mail': (b, q, id) => d.mail.filter((l) => l.agentId === id),
+  'GET agents/:id/mail/:link/messages': (b, q, id, link) => post.letters(link, q.get('q') || '').map(({ text, files, ...m }) => m), 'GET agents/:id/mail/:link/messages/:key'(b, q, id, link, o, key) { return post.letters(link, '').find((m) => m.id === key) || (() => { throw new No(404, 'This mail is not there any more.'); })(); },
   'POST agents/:id/mail'(b, q, id) { const m = d.mailboxes.find((x) => x.id === b.mailboxId); const l = { ...b, id: fresh('ml'), agentId: id, agent: agents.find((a) => a.id === id).name, kind: m.kind, mailbox: m.name, own: b.address || '', address: b.address || m.address, enabled: m.enabled, sends: m.sends, problem: '', last: null }; d.mail.push(l); m.agents.push({ agent: l.agent }); changed('mailboxes'); return l; },
   'PATCH mail/:id'(b, q, id) { const l = d.mail.find((x) => x.id === id); Object.assign(l, b, { own: b.address ?? l.own, address: b.address || l.address }); changed('mailboxes'); return l; },
   'DELETE mail/:id'(b, q, id) { const [l] = d.mail.splice(d.mail.findIndex((x) => x.id === id), 1); const m = d.mailboxes.find((x) => x.id === l.mailboxId); m.agents = m.agents.filter((a) => a.agent !== l.agent); changed('mailboxes'); return {}; },
@@ -202,6 +204,6 @@ window.fetch = async (input, o = {}) => {
   const send = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
   try {
     const hit = table.find((r) => r.method === method && r.re.test(path)); if (!hit) return send(400, { error: 'This is a demo. That part only works at home.' });
-    const [, id, sub] = hit.re.exec(path); const body = typeof o.body === 'string' ? JSON.parse(o.body || '{}') : o.body; const r = await hit.run(body || {}, url.searchParams, id, sub, o); return r instanceof Response ? r : send(200, r);
+    const [, id, sub, key] = hit.re.exec(path); const body = typeof o.body === 'string' ? JSON.parse(o.body || '{}') : o.body; const r = await hit.run(body || {}, url.searchParams, id, sub, o, key); return r instanceof Response ? r : send(200, r);
   } catch (e) { if (e.name === 'AbortError') throw e; if (!e.status) console.error(e); return send(e.status || 500, { error: e.status ? e.message : 'The demo tripped. Reload the page.' }); }
 };

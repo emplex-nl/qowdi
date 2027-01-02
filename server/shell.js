@@ -63,9 +63,10 @@ const own = () => Object.fromEntries(Object.entries(process.env).filter(([k]) =>
 const open = () => ({ ...own(), PATH: [...new Set([...places.split(':'), ...PATH.split(':').filter((p) => p !== DEV)].filter(Boolean))].join(':'), CI: '1', NO_COLOR: '1' });
 const around = (cwd) => yours(cwd) ? open() : environment(tmpOf(cwd));
 const tmpOf = (cwd) => { const box = sandboxOf(cwd); return box && join(box, 'tmp'); };
-export async function command(cwd, line, { signal, timeout = 120_000 } = {}) {
-  cwd = realpathSync(cwd); if (yours(cwd)) await tools();
-  return exec(...shell(cwd, line), { cwd, signal, timeout, env: around(cwd) });
+// `free`: without the fence wherever it starts, for an agent with server access
+export async function command(cwd, line, { signal, timeout = 120_000, free = false } = {}) {
+  cwd = realpathSync(cwd); if (free || yours(cwd)) await tools();
+  return exec(...free ? [PLAIN, ['-c', line]] : shell(cwd, line), { cwd, signal, timeout, env: free ? open() : around(cwd) });
 }
 // A program that keeps running, such as a web app. 
 export function spawnApp(cwd, line, env) {
@@ -87,6 +88,10 @@ export function spawnTerminal(cwd, { cols, rows } = {}) {
 export const resize = (tty, { cols, rows }) => spawn('stty', [fenced ? '-f' : '-F', tty, 'rows', String(wide(rows, 24)), 'cols', String(wide(cols, 80))], { stdio: 'ignore' }).on('error', () => {});
 export const endTerminal = (tty) => spawn('pkill', ['-KILL', '-t', tty.replace('/dev/', '')], { stdio: 'ignore' }).on('error', () => {});
 export const appleScript = (script, signal) => exec('/usr/bin/osascript', ['-e', script], { cwd: homedir(), signal, timeout: 60_000, env: environment() });
+// A script in Apple's other language: asked with JSON, answered with JSON
+export const macScript = (source, input, { signal, timeout = 20_000 } = {}) => new Promise((ok, no) => execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', source, JSON.stringify(input)], { cwd: homedir(), signal, timeout, killSignal: 'SIGKILL', maxBuffer: 4_000_000, env: environment() }, (e, out) => {
+  if (e) return no(new Error(signal?.aborted ? 'Stopped.' : e.killed ? 'The desktop did not answer in time. Look again.' : `The desktop did not answer. ${String(e.message).split('\n').slice(1).join(' ').trim().slice(0, 300)}`)); try { ok(JSON.parse(out)); } catch { no(new Error('The desktop gave an answer that could not be read.')); }
+}));
 // Started by the system, this server gets a bare PATH: add where Node itself lives and the usual places for developer tools.
 const PATH = [...new Set([...(fenced && DEV ? [DEV] : []), ...(process.env.PATH || '/usr/bin:/bin').split(':'), dirname(process.execPath), '/opt/homebrew/bin', '/usr/local/bin'])].join(':');
 function environment(tmp) {

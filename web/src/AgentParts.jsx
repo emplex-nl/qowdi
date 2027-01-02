@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ago, attempt, del, file, patch, post, useLoad, useStore } from './lib.js';
-import { Btn, Form, Icon, Loaded, More, Sheet, Sure, Text, Tick } from './ui.jsx';
+import { Btn, Do, Form, Icon, Loaded, More, Sheet, Sure, Text, Tick } from './ui.jsx';
 import { BUSY, Talks, TaskRow } from './Working.jsx';
 
 // The parts of an agent's page about work: paying, files, tasks and helping others.
@@ -11,6 +11,16 @@ export function Pay({ agent }) {
   const [sure, setSure] = useState(false); const set = (on) => post(`agents/${agent.id}/pay`, { on, sure: on });
   return <><Tick title="Pay without asking" text={agent.pay ? `${agent.name} pays by itself and tells you afterwards` : 'Off: asks you before every payment'} checked={!!agent.pay} onChange={(on) => on ? setSure(true) : attempt(() => set(false))} />
     {sure && <Sure title={`Let ${agent.name} pay without asking?`} text={`${agent.name} may then use the cards in its vault and buy things without asking you first, also in background tasks and calls. Purchases cannot be undone. You hear about every payment afterwards, and you can turn this off at any time.`} yes="Pay without asking" onClose={() => setSure(false)} onYes={() => set(true)} />}</>;
+}
+// The whole computer that Qowdi runs on. On a Mac the screen and the mouse also need a yes from macOS, which only somebody at that Mac can give.
+export function Server({ agent }) {
+  const [sure, setSure] = useState(false); const set = (on) => post(`agents/${agent.id}/server`, { on, sure: on }); const state = useLoad(agent.server ? `agents/${agent.id}/server` : null, ['agents']); const s = agent.server && state.data; const { reload } = state;
+  useEffect(() => { addEventListener('focus', reload); return () => removeEventListener('focus', reload); }, [reload]);
+  const missing = s?.mac ? [!s.screen && 'Screen Recording', !s.control && 'Accessibility'].filter(Boolean) : [];
+  return <><Tick title="Server access" text={agent.server ? `${agent.name} can use the whole computer that runs Qowdi` : 'Off: works only in its own folder on the computer that runs Qowdi'} checked={!!agent.server} onChange={(on) => on ? setSure(true) : attempt(() => set(false))} />
+    {!!missing.length && <div className="grant small"><p>Files and commands work. To {missing.length > 1 ? 'see and use the screen' : s.screen ? 'click and type' : 'see the screen'}, allow <strong>node</strong> on that Mac in System Settings, Privacy &amp; Security, under {missing.join(' and ')}. Then restart Qowdi.</p><div><Do act={async () => { await post(`agents/${agent.id}/server/ask`); reload(); }} done="macOS asks on the screen of that Mac">Ask macOS now</Do></div></div>}
+    {s?.mac && !missing.length && s.locked && <p className="muted small grant">The screen of that Mac is locked. Until somebody unlocks it, {agent.name} can use files and commands, but not click or type.</p>}
+    {sure && <Sure title={`Give ${agent.name} the whole computer?`} text={`${agent.name} can then read, change and delete everything your account can on the computer that runs Qowdi, use its screen, mouse and keyboard, and run any command, without asking you first. That includes private files and the data of Qowdi itself. A web page or mail that fools ${agent.name} can do real harm, and a click can also send or buy something. You can turn this off at any time.`} yes="Give access" onClose={() => setSure(false)} onYes={() => set(true)} />}</>;
 }
 export function MadeBy({ agent }) {
   const me = useStore((s) => s.me); if (!agent.madeBy) return null; const a = me.agents.find((x) => x.id === agent.madeBy);

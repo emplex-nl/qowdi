@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { agentOf, call, del, get, go, patch, post, useLoad, useStore } from './lib.js';
+import { agentOf, call, chatOf, del, get, go, last, patch, post, useLoad, useStore } from './lib.js';
 import { Do, Field, IconButton, Loaded, Page, Sure, Area, Btn, Choices, Choose, Tick } from './ui.jsx';
 import { AgentAvatarPicker } from '@lobehub/ui';
 import { Face, randomLook } from './Face.jsx';
@@ -8,7 +8,7 @@ import { Mail } from './Mailboxes.jsx';
 import { AgentModels } from './Models.jsx';
 import { Memories } from './Memory.jsx';
 import { Vault } from './Vault.jsx';
-import { Files, MadeBy, Pay, Work } from './AgentParts.jsx';
+import { Files, MadeBy, Pay, Server, Work } from './AgentParts.jsx';
 
 const HELLO = { pl: 'Cześć, tu $. Miło cię poznać.', nl: 'Hoi, ik ben $. Leuk je te ontmoeten.', de: 'Hallo, ich bin $. Schön, dich kennenzulernen.', fr: 'Salut, moi c’est $. Ravi de te rencontrer.', es: 'Hola, soy $. Encantado de conocerte.', it: 'Ciao, sono $. Piacere di conoscerti.', pt: 'Olá, eu sou $. Prazer em conhecer você.' };
 const hello = (name) => (HELLO[navigator.language.slice(0, 2)] || 'Hi, I am $. Nice to meet you.').replace('$', () => name);
@@ -29,16 +29,18 @@ export function NewAgent() {
     <Loaded of={catalog}>{(c) => <div className="cast">{c.agents.map((x) => <button key={x.name} type="button" className="item" onClick={() => set({ voice: '', trust: 'ask', proactive: true, ...x })}><Face look={x.look} size={48} /><span><strong>{x.name}</strong><br /><span className="muted small">{x.role}</span></span></button>)}</div>}</Loaded></Page>;
 }
 export function Edit({ agent, fresh, onBack }) {
-  const [a, set] = useState(agent); const [gone, setGone] = useState(false); const put = (k) => (e) => set({ ...a, [k]: e.target.value });
-  const save = async () => { if (fresh) { const n = await post('agents', a); go(`/chat/new/${n.id}`, { replace: true }); } else { await patch(`agents/${agent.id}`, a); } };
-  return <Page title={fresh ? a.name || 'New agent' : agent.name} back={fresh ? undefined : '/'} actions={<>{fresh && <Btn type="button"  onClick={onBack}>Back</Btn>}<Do main busy="Saving…" disabled={!a.name.trim()} act={save} done={fresh ? undefined : 'Saved'}>{fresh ? ('Create') : 'Save'}</Do></>}>
+  const [a, set] = useState(agent); const [gone, setGone] = useState(false); const [withMail, setWithMail] = useState(false); const put = (k) => (e) => set({ ...a, [k]: e.target.value });
+  const threads = useLoad(fresh ? null : 'threads?kind=all', ['threads']);
+  const save = async () => { if (fresh) { const n = await post('agents', a); go(withMail ? `/agent/${n.id}?setup-mail` : `/chat/new/${n.id}`, { replace: true }); } else { await patch(`agents/${agent.id}`, a); } };
+  return <Page title={fresh ? a.name || 'New agent' : agent.name} back={fresh ? undefined : threads.data?.some((t) => t.agentId === agent.id && `/chat/${t.id}` === last.chat) ? last.chat : chatOf(threads.data, agent.id)} actions={<>{fresh && <Btn type="button"  onClick={onBack}>Back</Btn>}<Do main busy="Saving…" disabled={!a.name.trim()} act={save} done={fresh ? undefined : 'Saved'}>{fresh ? (withMail ? 'Create and connect mail' : 'Create') : 'Save'}</Do></>}>
     <Maker look={a.look} set={(look) => set({ ...a, look })} name={a.name} />
     {!fresh && <MadeBy agent={agent} />}
     <section className="stack"><Field label="Name" value={a.name} onChange={put('name')} maxLength={40} autoComplete="off" /><Field label="Role" value={a.role} onChange={put('role')} maxLength={160} placeholder="Meal planner" autoComplete="off" /><Field label="Instructions"><Area rows={5} placeholder="Tone, habits, things to always or never do" value={a.instructions} onChange={put('instructions')} maxLength={8000} /></Field></section>
     <AgentModels value={a.models || {}} onChange={(models) => set({ ...a, models, ...(JSON.stringify(models.speech) !== JSON.stringify(a.models?.speech) && { voice: '' }) })}><Voice value={a.voice} set={(voice) => set({ ...a, voice })} name={a.name} use={a.models?.speech} agentId={fresh ? undefined : agent.id} listen={JSON.stringify(a.models?.speech) === JSON.stringify(agent.models?.speech)} /></AgentModels>
     {!fresh && agent.use?.note && <p className="muted small">{agent.use.note}</p>}
-    <section><h2>Permissions</h2><Choices label="Permissions" value={a.trust} onChange={(trust) => set({ ...a, trust })} options={TRUST} />{!fresh && <Pay agent={agent} />}</section>
+    <section><h2>Permissions</h2><Choices label="Permissions" value={a.trust} onChange={(trust) => set({ ...a, trust })} options={TRUST} />{!fresh && <><Pay agent={agent} /><Server agent={agent} /></>}</section>
     <section><Tick title="Takes initiative" text="Keeps an eye on things you mention, looks around every few hours and tells you when something is useful" checked={!!a.proactive} onChange={(proactive) => set({ ...a, proactive })} /></section>
+    {fresh && <section><Tick title="Connect a mailbox" text="Give this agent an email address after creating it" checked={withMail} onChange={setWithMail} /></section>}
     {!fresh && <><Work agent={agent} /><Files agent={agent} /><Memories id={agent.id} titled /><Mail agent={agent} /><Vault agent={agent} /><div className="lastword"><button type="button" className="bad" aria-haspopup="dialog" onClick={() => setGone(true)}>Delete {agent.name}</button></div></>}
     {gone && <Sure title={`Delete ${agent.name}?`} text={`Chats, files, tasks, memory, the vault, its mail, everything it watches and browser sign-ins are deleted too. You cannot undo this.`} yes="Delete" onClose={() => setGone(false)} onYes={async () => { await del(`agents/${agent.id}`); go('/', { replace: true }); }} />}
   </Page>;

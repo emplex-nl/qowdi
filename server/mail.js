@@ -128,27 +128,40 @@ export const runOf = (thread) => thread.origin?.startsWith('mail') ? get('SELECT
 const only = (ctx) => ctx.thread.origin === 'mail-open' ? runOf(ctx.thread)?.sender || '-' : '';
 const row = (b, m) => ({ ...parse(m.mail), id: String(m.id), out: !!m.out });
 
-export async function list(ctx, { mailbox, search }) {
-  const b = pick(ctx.agent, mailbox); const q = line(search, 200); const from = only(ctx); const at = addressOf(b); let l;
+// The newest mail in a mailbox as rows. With `from` only what has to do with that person.
+async function rows(b, q, from, most) {
   if (b.kind === 'domain') {
-    const w = q.toLowerCase(); l = all('SELECT * FROM mails WHERE mailbox_id=? AND address=? ORDER BY id DESC LIMIT 400', b.id, b.own).map((m) => row(b, m)).filter((m) => (!from || m.from === from || m.to.includes(from)) && (!w || `${m.from} ${m.name} ${m.to.join(' ')} ${m.subject} ${m.text}`.toLowerCase().includes(w))).slice(0, 20);
-  } else l = await inbox(b, async (c) => {
+    const w = q.toLowerCase(); return all('SELECT * FROM mails WHERE mailbox_id=? AND address=? ORDER BY id DESC LIMIT 400', b.id, b.own).map((m) => row(b, m)).filter((m) => (!from || m.from === from || m.to.includes(from)) && (!w || `${m.from} ${m.name} ${m.to.join(' ')} ${m.subject} ${m.text}`.toLowerCase().includes(w))).slice(0, most);
+  }
+  return inbox(b, async (c) => {
     await c.mailboxOpen('INBOX', { readOnly: true }); const query = { ...(q ? { text: q } : { all: true }), ...(from && { from }), ...(b.own && { or: [{ to: b.own }, { cc: b.own }, { header: { 'delivered-to': b.own } }] }) };
-    const uids = ((await c.search(query, { uid: true })) || []).sort((x, y) => y - x).slice(0, 20); if (!uids.length) return [];
+    const uids = ((await c.search(query, { uid: true })) || []).sort((x, y) => y - x).slice(0, most); if (!uids.length) return [];
     const out = []; for await (const m of c.fetch(uids.join(','), { envelope: true, flags: true }, { uid: true })) out.push({ id: String(m.uid), from: m.envelope.from?.[0]?.address || '', name: m.envelope.from?.[0]?.name || '', subject: m.envelope.subject || 'No subject', date: m.envelope.date?.getTime() || 0, unread: !m.flags.has('\\Seen') });
     return out.sort((x, y) => y.id - x.id);
   });
+}
+export async function list(ctx, { mailbox, search }) {
+  const b = pick(ctx.agent, mailbox); const l = await rows(b, line(search, 200), only(ctx), 20); const at = addressOf(b);
   if (!l.length) return `No mail found in ${at}.`;
   return `${at}, newest first:\n${l.map((m) => `[${m.id}] ${new Date(m.date).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} ${m.out ? `to ${m.to.join(', ')}` : `from ${m.name ? `${line(m.name, 60)} ` : ''}<${m.from}>`}: ${line(m.subject, 140)}${m.unread ? ' (unread)' : ''}`).join('\n')}`;
 }
-export async function fetchMail(ctx, { mailbox, id: key }, whole) {
-  const b = pick(ctx.agent, mailbox); key = String(key ?? '').replace(/[[\]\s]/g, ''); if (!/^\d{1,12}$/.test(key)) throw new Error('Give the id from mail_list.'); let m;
+async function letter(b, key, whole) {
+  key = String(key ?? '').replace(/[[\]\s]/g, ''); if (!/^\d{1,12}$/.test(key)) throw new Error('Give the id from mail_list.'); let m;
   if (b.kind === 'domain') { const r = get('SELECT * FROM mails WHERE mailbox_id=? AND address=? AND id=?', b.id, b.own, Number(key)); if (r) m = { ...(await open(await readFile(pathOf(r.id)), b)), out: !!r.out }; } else {
     const raw = await inbox(b, async (c) => { await c.mailboxOpen('INBOX', { readOnly: true }); return (await c.fetchOne(key, { source: { maxLength: whole ? WHOLE : TEXT } }, { uid: true }))?.source; });
     if (raw) m = await open(raw, b); if (m && b.own && !isFor(m, b.own)) m = null;
   }
-  const from = only(ctx); if (!m || (from && m.from !== from && !(m.out && m.to.includes(from)))) throw new Error('There is no mail with that id here.'); return { ...m, id: key, box: b };
+  return m && { ...m, id: key, box: b };
 }
+export async function fetchMail(ctx, { mailbox, id: key }, whole) {
+  const m = await letter(pick(ctx.agent, mailbox), key, whole); const from = only(ctx); if (!m || (from && m.from !== from && !(m.out && m.to.includes(from)))) throw new Error('There is no mail with that id here.'); return m;
+}
+
+// --- What the owner sees next to the chat: the mailbox of an agent, only to read. ---
+const shelf = (agent, link) => { const b = linksOf(agent).find((x) => x.link === link && x.kind !== 'mcp'); if (!b) throw Object.assign(new Error('This mailbox is not there any more, or it is switched off.'), { status: 404 }); return b; };
+export const peek = async (agent, link, q) => (await rows(shelf(agent, link), line(q, 200), '', 50)).map((m) => ({ id: m.id, from: m.from, name: m.name, to: m.to || [], subject: line(m.subject, 300), date: m.date, unread: !!m.unread, out: !!m.out }));
+export async function leaf(agent, link, key, whole) { const m = await letter(shelf(agent, link), key, whole); if (!m) throw Object.assign(new Error('This mail is not there any more.'), { status: 404 }); return m; }
+export const leafView = (m) => ({ id: m.id, from: m.from, name: m.name, to: m.to, cc: m.cc, subject: m.subject, date: m.date, out: !!m.out, text: m.text, files: m.files.map((f) => ({ name: f.name, size: f.size })) });
 export const show = (m) => `From: ${m.name ? `${m.name} ` : ''}<${m.from}>${m.replyTo && m.replyTo !== m.from ? `\nReply to: ${m.replyTo}` : ''}\nTo: ${m.to.join(', ')}${m.cc.length ? `\nCc: ${m.cc.join(', ')}` : ''}\nDate: ${new Date(m.date).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' })}\nSubject: ${m.subject}${m.files.length ? `\nFiles: ${m.files.map((f) => `${f.name} (${Math.ceil(f.size / 1024)} KB)`).join(', ')}` : ''}\n\n${m.text || '(no text)'}`;
 export async function attachment(ctx, a) {
   const m = await fetchMail(ctx, a, true); const f = m.files.find((x) => x.name === a.name) || m.files.find((x) => x.name.toLowerCase() === String(a.name || '').toLowerCase()); if (!f) throw new Error(m.files.length ? `This mail has: ${m.files.map((x) => x.name).join(', ')}.` : 'This mail has no files.');

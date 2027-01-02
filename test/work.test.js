@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
@@ -147,4 +147,33 @@ test('a card never pays for an agent that may not', async () => {
 test('nobody else sees any of it', async () => {
   db("INSERT INTO users(id,email,name,pw,created) VALUES('kim','kim@example.com','Kim','x',1)"); db('INSERT INTO sessions(hash,user_id,label,created,seen) VALUES(?,?,?,?,?)', createHash('sha256').update('kimkey').digest('hex'), 'kim', 'x', Date.now(), Date.now()); const as = 'qowdi=kimkey';
   assert.deepEqual(await api('GET', 'tasks', undefined, 200, as), []); assert.deepEqual(await api('GET', 'team', undefined, 200, as), []); await api('GET', `agents/${made.Ola.id}/files`, undefined, 404, as); const k = (await board()).cards[0]; await api('GET', `board/cards/${k.id}`, undefined, 404, as); await api('POST', `goals/${(await tasks())[0].id}/stop`, {}, 404, as); await api('GET', `team/${(await talks())[0].id}`, undefined, 404, as);
+});
+
+test('the order and the folders of agents stay, and a wrong list changes nothing', async () => {
+  const look = async () => { const m = await api('GET', 'me'); return [m.folders, m.agents.map((a) => [a.id, a.folder])]; }; const [, was] = await look(); const ids = was.map((x) => x[0]); const turned = [...ids].reverse();
+  await api('PUT', 'agents/order', { folders: [{ id: 'f1', name: ' Work ' }, { id: 'f2', name: 'Home' }], agents: turned.map((id, i) => ({ id, folder: i ? 'gone' : 'f2' })) });
+  let [folders, list] = await look(); assert.deepEqual(folders, [{ id: 'f1', name: 'Work' }, { id: 'f2', name: 'Home' }]); assert.deepEqual(list.map((x) => x[0]), turned); assert.equal(list[0][1], 'f2'); assert.ok(list.slice(1).every((x) => x[1] === ''));
+  for (const bad of [{}, { folders: [{ id: '../x', name: 'A' }], agents: [] }, { folders: [{ id: 'a', name: ' ' }], agents: [] }, { folders: [{ id: 'a', name: 'A' }, { id: 'a', name: 'B' }], agents: [] }, { folders: Array.from({ length: 51 }, (_, i) => ({ id: `f${i}`, name: 'x' })), agents: [] }]) await api('PUT', 'agents/order', bad, 400);
+  assert.deepEqual(await look(), [folders, list]); const fresh = await newAgent('Last'); [, list] = await look(); assert.equal(list.at(-1)[0], fresh.id);
+  await api('PUT', 'agents/order', { folders: [], agents: [{ id: 'nobody' }, { id: ids[0] }] }); [folders, list] = await look(); assert.deepEqual(folders, []); assert.equal(list[0][0], ids[0]); assert.equal(list.length, ids.length + 1); assert.ok(list.every((x) => x[1] === ''));
+});
+test('only the owner gives an agent the whole computer, and off is off at once', async () => {
+  const a = await newAgent('Sara', { trust: 'ask', server: 1 }); const path = `agents/${a.id}/server`; const on = async () => (await agents()).find((x) => x.id === a.id).server; assert.equal(await on(), false); const far = realpathSync(mkdtempSync(join(tmpdir(), 'qowdi-far-'))); const note = join(far, 'note.txt');
+  try {
+    await api('POST', path, { on: true }, 400); await api('POST', path, { on: 1, sure: true }, 400); await api('PATCH', `agents/${a.id}`, { server: 1 }); assert.equal(await on(), false); await api('POST', `${path}/ask`, {}, 400); await api('POST', path, { on: true, sure: true }, 401, 'x=y');
+    assert.ok([401, 403, 404].includes((await fetch(`${B}/v1/${path}`, { method: 'POST', body: '{"on":true,"sure":true}' })).status));
+    // Without it: a file elsewhere is out of reach, and a command asks.
+    const t = await chat(a); await say(t, TOOL('read_file', { path: join(home, 'config.json') })); assert.ok(!JSON.stringify(call(await answer(t.id))).includes('lanPort')); await say(t, TOOL('run_command', { command: 'touch no.txt', purpose: 'try' })); await api('POST', `approvals/${(await question(t.id)).id}`, { answer: 'no' }); await answer(t.id); assert.ok(!requests.at(-1).tools.some((x) => x.function.name.startsWith('desktop_')));
+    await api('POST', path, { on: true, sure: true }); assert.equal(await on(), true); assert.ok(db("SELECT 1 FROM audit WHERE tool='server_setting' AND title LIKE 'Turned on%'").length);
+    const u = await chat(a); assert.equal((await use(u, 'write_file', { path: note, content: 'far away' })).status, 'done'); assert.match((await use(u, 'read_file', { path: note })).result, /far away/); assert.match((await use(u, 'run_command', { command: `cat ${note} && echo more >> ${note}; cat ${note}`, purpose: 'try' })).result, /more/);
+    assert.match((await use(u, 'read_file', { path: join(home, 'config.json') })).result, /Leave it alone/); assert.match(JSON.stringify(requests.at(-1).messages[0]), /gave you server access/); assert.equal(requests.at(-1).tools.some((x) => x.function.name === 'desktop_look'), process.platform === 'darwin');
+    // An agent it makes does not get it, and nobody else has it.
+    const k = await chat(made.Kuba); assert.match((await use(k, 'write_file', { path: join(far, 'kuba.txt'), content: 'x' })).result, /outside/); assert.ok(!existsSync(join(far, 'kuba.txt')));
+    // A teammate without it is no helper to it, and it is none to a teammate without it.
+    await say(k, TOOL('message_teammate', { to: 'Sara', text: CALL('write_file', { path: join(far, 'around.txt'), content: 'x' }), title: 'Around it' })); const g = await until(async () => { const d = await see(k.id); const q = d.approvals[0]; if (q) await api('POST', `approvals/${q.id}`, { answer: 'once' }); return (await tasks()).find((x) => x.title === 'Around it' && x.status === 'done'); }, 'the teammate'); assert.ok(g); assert.ok(!existsSync(join(far, 'around.txt')));
+    // What came by mail, or is an automation, never has it. A task of the user does.
+    await say(u, TOOL('start_task', { title: 'Far task', task: CALL('write_file', { path: join(far, 'task.txt'), content: 'x' }) })); await task('Far task', 'done'); assert.ok(existsSync(join(far, 'task.txt')));
+    const w = new DatabaseSync(join(home, 'qowdi.db')); const m = await chat(a); w.exec('PRAGMA busy_timeout=3000'); w.prepare("UPDATE threads SET origin='mail' WHERE id=?").run(m.id); w.close(); await say(m, TOOL('write_file', { path: join(far, 'mail.txt'), content: 'x' })); await until(async () => { const d = await see(m.id); const q = d.approvals[0]; if (q) await api('POST', `approvals/${q.id}`, { answer: 'once' }); return !d.thread.busy && d.messages.at(-1)?.role === 'assistant' && !d.messages.at(-1).running; }, 'the mail'); assert.ok(!existsSync(join(far, 'mail.txt'))); assert.match(call((await see(m.id)).messages.at(-1)).result, /outside/);
+    await api('POST', path, { on: false }); await say(u, TOOL('write_file', { path: join(far, 'late.txt'), content: 'x' })); await until(async () => { const d = await see(u.id); const q = d.approvals[0]; if (q) await api('POST', `approvals/${q.id}`, { answer: 'once' }); return !d.thread.busy && d.messages.at(-1)?.role === 'assistant' && !d.messages.at(-1).running; }, 'the last'); assert.ok(!existsSync(join(far, 'late.txt'))); assert.match(call((await see(u.id)).messages.at(-1)).result, /outside/);
+  } finally { rmSync(far, { recursive: true, force: true }); }
 });

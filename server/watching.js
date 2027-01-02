@@ -22,7 +22,8 @@ const none = (v) => !v || /^\s*(none|null|never|no)?\s*$/i.test(String(v));
 const untilOf = (v) => { if (none(v)) return null; const at = typeof v === 'number' ? v : new Date(/^\d{4}-\d\d-\d\d$/.test(v) ? `${v}T23:59` : v).getTime(); if (!Number.isFinite(at)) throw new Error('Give the last day as a date, such as 2030-05-01.'); return at; };
 
 // Make one, or change the one it replaces. Returns { item } or, when the same thing is there already, { same }.
-export function plan(agent, a, kind, from = '') {
+// `server`: may it use the server access of the agent later on? What was made without it stays without it.
+export function plan(agent, a, kind, from = '', server = 1) {
   const title = line(a.title, 80); const text = String(a.prompt ?? a.look_for ?? '').trim().slice(0, 4000);
   const change = !none(a.replaces); const old = change && get('SELECT * FROM schedules WHERE id=? AND agent_id=?', String(a.replaces).replace(/[[\]]/g, ''), agent.id);
   if (change && !old) throw new Error('Nothing has that id. Look at the list of what you keep an eye on.');
@@ -31,7 +32,7 @@ export function plan(agent, a, kind, from = '') {
   row.next = nextOf(row, rule); if (!row.next) throw new Error(row.until ? 'That ends before the first check.' : 'That time is in the past.');
   const mine = active(agent.user_id).filter((s) => s.id !== (old && old.id)); const same = mine.find((s) => s.agent_id === agent.id && s.kind === kind && s.title.toLowerCase() === title.toLowerCase()); if (same) return { same };
   if (mine.length >= MOST) throw new Error(`There are already ${MOST} things to keep an eye on. Stop one first.`);
-  if (old) update('schedules', old.id, { ...row, enabled: 1, fails: 0 }); else insert('schedules', { id: id(), user_id: agent.user_id, agent_id: agent.id, origin: from, ...row, created: now() });
+  if (old) update('schedules', old.id, { ...row, enabled: 1, fails: 0, server: old.server && server }); else insert('schedules', { id: id(), user_id: agent.user_id, agent_id: agent.id, origin: from, server, ...row, created: now() });
   emit(agent.user_id, 'changed', { what: 'schedules' });
   return { item: get('SELECT * FROM schedules WHERE id=?', (old && old.id) || get('SELECT id FROM schedules WHERE rowid=last_insert_rowid()').id) };
 }

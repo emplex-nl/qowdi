@@ -3,6 +3,7 @@
 import { all, get, id, insert, now, parse, run, update } from './db.js';
 import { emit } from './bus.js';
 import { useOf } from './coders.js';
+import { clean } from './desk.js';
 import { fail } from './fail.js';
 import { busy, chatFor, newThread, post, say, stepsOf, stopTurn, tell, turn } from './agent.js';
 
@@ -29,9 +30,9 @@ let holds = () => false; export const holdTasks = (fn) => { holds = fn; }; // tr
 
 // Start a task from anywhere. `threadId` is the chat that hears about it; `origin` says where it began, and a mail keeps its stricter rules.
 // `by` is who asked for it: 'user' or 'agent'.
-export function startTask({ agent, title, text, threadId = '', origin = '', trust = '', project = '', provider = '', by = 'user', card = '', pay = 1, files = [] }) {
+export function startTask({ agent, title, text, threadId = '', origin = '', trust = '', project = '', provider = '', by = 'user', card = '', pay = 1, server = 1, files = [] }) {
   if (get(`SELECT COUNT(*) n FROM goals WHERE agent_id=? AND status IN ('queued','working','waiting','teammate')`, agent.id).n >= OPEN) fail(409, `${agent.name || 'This agent'} already has ${OPEN} tasks going. Wait for one to finish, or stop one.`);
-  const thread = newThread(agent, { kind: 'goal', title: short(title), origin, trust, project, provider });
+  const thread = newThread(agent, { kind: 'goal', title: short(title), origin, trust, project, provider, on: { server } });
   const g = { id: id(), user_id: agent.user_id, agent_id: agent.id, thread_id: thread.id, title: short(title), status: 'queued', home: threadId, by_whom: by, card_id: card, pay, queued: now(), created: now(), updated: now() };
   insert('goals', g); say(thread.id, String(text), { ...(by !== 'user' || card ? { auto: 'What it was asked' } : {}), ...(files.length && { files }) }); emit(agent.user_id, 'changed', { what: 'goals' }); setImmediate(pump); return g;
 }
@@ -151,11 +152,11 @@ const mine = (c, key) => get('SELECT * FROM goals WHERE id=? AND agent_id=?', St
 const talk = (c) => c.thread.kind === 'chat' ? c.home || c.thread.id : chatFor(c.agent, '', 'Background tasks');
 export const taskTools = {
   start_task: { access: 'safe', task: true, about: 'Work on something bigger in the background while the chat goes on. It has its own thread and context. The user is told here when it is done or when it needs them.', schema: { type: 'object', properties: { title: S('Short name, in the user\'s language'), task: S('Everything you need to know to finish it without asking: the goal, what you already found, links, names, file ids, limits, and what the result should look like') }, required: ['title', 'task'] }, title: (a) => `Started “${short(a.title)}” in the background`,
-    run(c, a) { if (!String(a.task).trim()) throw new Error('Describe the task.'); const g = startTask({ agent: c.agent, title: a.title, text: a.task, threadId: talk(c), origin: c.thread.automation ? 'automation' : c.thread.kind === 'chat' ? c.thread.origin || '' : c.thread.origin || c.thread.kind, trust: c.thread.trust || '', project: c.thread.project || '', provider: c.thread.provider || '', by: 'agent' }); c.card({ type: 'task', id: g.id, threadId: g.thread_id, title: g.title }); return `Started [${g.id}]. It runs on its own and reports here. Do not wait for it, and do not do the same work in this chat. Tell the user in one short sentence.`; } },
+    run(c, a) { if (!String(a.task).trim()) throw new Error('Describe the task.'); const g = startTask({ agent: c.agent, title: a.title, text: a.task, threadId: talk(c), origin: c.thread.automation ? 'automation' : c.thread.kind === 'chat' ? c.thread.origin || '' : c.thread.origin || c.thread.kind, trust: c.thread.trust || '', project: c.thread.project || '', provider: c.thread.provider || '', by: 'agent', server: clean(c) ? 1 : 0 }); c.card({ type: 'task', id: g.id, threadId: g.thread_id, title: g.title }); return `Started [${g.id}]. It runs on its own and reports here. Do not wait for it, and do not do the same work in this chat. Tell the user in one short sentence.`; } },
   list_tasks: { access: 'read', task: true, about: 'See your background tasks: how far they are and what came out.', schema: { type: 'object', properties: {}, required: [] }, title: () => 'Looked at the background tasks', run: (c) => all('SELECT * FROM goals WHERE agent_id=? ORDER BY updated DESC LIMIT 20', c.agent.id).map((g) => { const v = taskView(g); return `${line(g)}. ${v.steps} steps${v.doing ? `, now: ${v.doing}` : ''}${v.note ? `\n  ${short(v.note, 600)}` : ''}`; }).join('\n') || 'There are no background tasks.' },
   message_task: { access: 'safe', task: true, about: 'Send a follow-up to one of your background tasks: new information, a change, or a next step. Also works when it is finished or blocked; then it goes on.', schema: { type: 'object', properties: { id: S('Id of the task'), text: S('What it should know or do') }, required: ['id', 'text'] }, title: (a, c) => `Sent a message to “${short(mine(c, a.id).title)}”`, run(c, a) { const g = mine(c, a.id); const t = get('SELECT origin FROM threads WHERE id=?', g.thread_id);
     // What came in by mail must not end up as an order in a task that has more freedom
-    if (c.thread.origin?.startsWith('mail') && !t?.origin?.startsWith('mail')) throw new Error('This started with a mail, so it cannot steer a task of the user.'); const m = say(g.thread_id, String(a.text).slice(0, 8000)); emit(c.agent.user_id, 'message', { threadId: g.thread_id, message: m }); wake(g.thread_id); return 'Sent. It goes on with this; the result comes here.'; } },
+    if (c.thread.origin?.startsWith('mail') && !t?.origin?.startsWith('mail')) throw new Error('This started with a mail, so it cannot steer a task of the user.'); if (!clean(c)) update('threads', g.thread_id, { server: 0 }); const m = say(g.thread_id, String(a.text).slice(0, 8000)); emit(c.agent.user_id, 'message', { threadId: g.thread_id, message: m }); wake(g.thread_id); return 'Sent. It goes on with this; the result comes here.'; } },
   stop_task: { access: 'safe', task: true, about: 'Stop one of your background tasks.', schema: { type: 'object', properties: { id: S('Id of the task') }, required: ['id'] }, title: (a, c) => `Stopped “${short(mine(c, a.id).title)}”`, run(c, a) { const g = mine(c, a.id); if (!ACTIVE.includes(g.status)) return 'It was not running.'; stopTask(g); return 'Stopped.'; } },
 };
 

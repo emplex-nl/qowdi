@@ -47,9 +47,9 @@ for (const c of ['origin', 'device', 'device_id', 'place', 'repo', 'base', 'bran
 if (!sqlite.prepare('PRAGMA table_info(agents)').all().some((c) => c.name === 'plain')) sqlite.exec('ALTER TABLE agents ADD COLUMN plain INTEGER NOT NULL DEFAULT 0');
 // What an agent keeps an eye on is a schedule that remembers what it saw and the chat it came from. An update can ask for the user.
 const add = (table, columns) => { const there = new Set(sqlite.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)); for (const [c, type] of columns) if (!there.has(c)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${type}`); };
-add('schedules', [['kind', "TEXT NOT NULL DEFAULT 'do'"], ['note', "TEXT NOT NULL DEFAULT ''"], ['outcome', "TEXT NOT NULL DEFAULT ''"], ['until', 'INTEGER'], ['origin', "TEXT NOT NULL DEFAULT ''"], ['nights', 'INTEGER NOT NULL DEFAULT 0'], ['fails', 'INTEGER NOT NULL DEFAULT 0']]);
+add('schedules', [['kind', "TEXT NOT NULL DEFAULT 'do'"], ['note', "TEXT NOT NULL DEFAULT ''"], ['outcome', "TEXT NOT NULL DEFAULT ''"], ['until', 'INTEGER'], ['origin', "TEXT NOT NULL DEFAULT ''"], ['nights', 'INTEGER NOT NULL DEFAULT 0'], ['fails', 'INTEGER NOT NULL DEFAULT 0'], ['server', 'INTEGER NOT NULL DEFAULT 1']]);
 // An agent can have models of its own, files of its own, and may pay without asking when its owner says so.
-add('agents', [['models', "TEXT NOT NULL DEFAULT '{}'"], ['pay', 'INTEGER NOT NULL DEFAULT 0'], ['made_by', "TEXT NOT NULL DEFAULT ''"]]);
+add('agents', [['models', "TEXT NOT NULL DEFAULT '{}'"], ['pay', 'INTEGER NOT NULL DEFAULT 0'], ['made_by', "TEXT NOT NULL DEFAULT ''"], ['server', 'INTEGER NOT NULL DEFAULT 0'], ['folder', "TEXT NOT NULL DEFAULT ''"], ['place', 'INTEGER NOT NULL DEFAULT 0']]);
 add('files', [['agent_id', "TEXT NOT NULL DEFAULT ''"]]);
 add('goals', [['home', "TEXT NOT NULL DEFAULT ''"], ['by_whom', "TEXT NOT NULL DEFAULT 'user'"], ['card_id', "TEXT NOT NULL DEFAULT ''"], ['queued', 'INTEGER NOT NULL DEFAULT 0'], ['started', 'INTEGER'], ['finished', 'INTEGER'], ['spent', 'INTEGER NOT NULL DEFAULT 0'], ['steps', 'INTEGER NOT NULL DEFAULT 0'], ['tries', 'INTEGER NOT NULL DEFAULT 0'], ['pay', 'INTEGER NOT NULL DEFAULT 1']]);
 add('feed', [['need', 'INTEGER NOT NULL DEFAULT 0'], ['schedule_id', "TEXT NOT NULL DEFAULT ''"]]);
@@ -57,11 +57,12 @@ add('feed', [['need', 'INTEGER NOT NULL DEFAULT 0'], ['schedule_id', "TEXT NOT N
 if (!sqlite.prepare("SELECT 1 FROM kv WHERE key='initiative'").get()) { sqlite.prepare('UPDATE agents SET proactive=1,checked=? WHERE plain=0').run(Date.now()); sqlite.exec("INSERT INTO kv(key,value) VALUES('initiative','1')"); }
 add('mails', [['size', 'INTEGER NOT NULL DEFAULT 0']]);
 // The themes someone chose, for the next device they sign in on, and the name of the file with their picture.
-add('users', [['look', "TEXT NOT NULL DEFAULT ''"], ['avatar', "TEXT NOT NULL DEFAULT ''"]]);
+add('users', [['look', "TEXT NOT NULL DEFAULT ''"], ['avatar', "TEXT NOT NULL DEFAULT ''"], ['folders', "TEXT NOT NULL DEFAULT '[]'"]]);
 sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS one_plain ON agents(user_id) WHERE plain=1');
 // What an agent remembers (memory.js). `n` is a number of our own for the word index, because a copy of the database may number its rows anew.
 add('memories', [['n', 'INTEGER'], ['kind', "TEXT NOT NULL DEFAULT ''"], ['subject', "TEXT NOT NULL DEFAULT ''"], ['importance', 'INTEGER NOT NULL DEFAULT 2'], ['pinned', 'INTEGER NOT NULL DEFAULT 0'], ['source', "TEXT NOT NULL DEFAULT ''"], ['used', 'INTEGER'], ['uses', 'INTEGER NOT NULL DEFAULT 0'], ['until', 'INTEGER'], ['ended', 'INTEGER'], ['replaced_by', "TEXT NOT NULL DEFAULT ''"], ['vector', 'BLOB'], ['vector_of', "TEXT NOT NULL DEFAULT ''"]]);
-add('threads', [['learned', 'INTEGER NOT NULL DEFAULT 0']]);
+// Server access belongs to the agent. A 0 here means this conversation never has it, whatever the agent may do.
+add('threads', [['learned', 'INTEGER NOT NULL DEFAULT 0'], ['server', 'INTEGER NOT NULL DEFAULT 1']]);
 sqlite.exec('CREATE INDEX IF NOT EXISTS memories_of ON memories(agent_id, ended); CREATE INDEX IF NOT EXISTS memories_n ON memories(n); CREATE INDEX IF NOT EXISTS memories_next ON memories(replaced_by)');
 // The index follows the table by itself, also when an agent is deleted. A Node without full text search gets by without it.
 export const fullText = (() => {

@@ -7,8 +7,9 @@ const ago = (d = 0, h = 0, m = 0) => now - d * DAY - h * HOUR - m * MIN;
 const clock = (d, h, m = 0) => { const t = new Date(now + d * DAY); t.setHours(h, m, 0, 0); return t.getTime(); };
 export const LINE = 'Hi Sam, good to hear you. This is the demo, so this is the one thing I can say. At home you just talk to me, and I answer.';
 
-const agent = (name, more) => { const a = AGENTS.find((x) => x.name === name); return { id: name.toLowerCase(), name, role: a.role, instructions: a.instructions, look: { ...a.look, about: '', portrait: '' }, voice: 'Mila', trust: 'ask', proactive: true, models: {}, ...more }; };
-export const agents = [agent('Robin'), agent('Vera', { voice: 'Nora' }), agent('Otto', { trust: 'edits', proactive: false }), agent('Pepper', { voice: 'Ella' })];
+const agent = (name, more) => { const a = AGENTS.find((x) => x.name === name); return { id: name.toLowerCase(), name, role: a.role, instructions: a.instructions, look: { ...a.look, about: '', portrait: '' }, voice: 'Mila', trust: 'ask', proactive: true, models: {}, folder: '', server: false, ...more }; };
+export const agents = [agent('Robin', { folder: 'f-home' }), agent('Vera', { voice: 'Nora' }), agent('Otto', { trust: 'edits', proactive: false }), agent('Pepper', { voice: 'Ella', folder: 'f-home' })];
+export const folders = [{ id: 'f-home', name: 'Home' }];
 export const plain = { id: 'plain', name: 'Qowdi', role: '', instructions: '', look: { shape: 'logo', color: 'ink', about: '', portrait: '' }, voice: 'Mila', trust: 'ask', proactive: false, plain: true };
 
 export const status = {

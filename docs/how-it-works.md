@@ -28,6 +28,7 @@ flowchart LR
 | Project files and commands | `server/files.js`, `shell.js` |
 | Tasks: work in the background, plans, things to keep an eye on, notifications | `server/tasks.js`, `watching.js`, `schedule.js`, `push.js` |
 | Agents that work together, and agents that make agents | `server/team.js`, `agents.js` |
+| Server access: files anywhere, commands without a fence, and the screen of a Mac | `server/desk.js`, `desk-mac.js` |
 | The files of an agent | `server/agentfiles.js` |
 | Calls: with the agent's own model between dictation and a voice, or one live model that does it all | `server/live.js`, `web/src/talk.js`, `web/src/voice.js`, `web/src/Call.jsx`, `web/src/Live.jsx` |
 | Themes: names, colours and shape | `web/src/themes.js`, `skins.css` |

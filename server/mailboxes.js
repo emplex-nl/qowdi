@@ -7,6 +7,7 @@ import { config } from './config.js';
 import { all, get, id, insert, now, parse, run, update } from './db.js';
 import { fail } from './fail.js';
 import { addressOf, confOf, forget, isFor, keep, keysOf, look, people, PROVIDERS, sendsMail, tryOut } from './mail.js';
+import { ensureMailRoute } from './mail-routing.js';
 import { callTool, slug } from './mcp.js';
 import { cleanHere, dropQueue, isHere, named, settle, trouble, viewHere } from './post.js';
 import { notify } from './push.js';
@@ -113,11 +114,30 @@ function cleanLink(box, b, old) {
 }
 // The first agent that watches it makes this the moment to look from.
 const begin = (box) => { if (!isHere(box) && !get('SELECT 1 FROM mailbox_agents WHERE mailbox_id=? AND watch=1', box.id)) update('mailboxes', box.id, { state: '{}', next: 0 }); };
+const managedRoute = box => box.kind === 'domain' && !isHere(box) && box.address === process.env.QOWDI_ROUTING_DOMAIN;
 export function link(agent, b) {
-  const box = get('SELECT * FROM mailboxes WHERE id=? AND user_id=?', String(b.mailboxId || ''), agent.user_id) || fail(400, 'Choose a mailbox.'); if (get('SELECT 1 FROM mailbox_agents WHERE mailbox_id=? AND agent_id=?', box.id, agent.id)) fail(409, `${agent.name} already has this mailbox.`);
-  const row = { id: id(), mailbox_id: box.id, agent_id: agent.id, user_id: agent.user_id, ...cleanLink(box, b), created: now() }; if (row.watch) begin(box); insert('mailbox_agents', row); changed(agent); setTimeout(tick, 50); return viewLink(row);
+  const box = get('SELECT * FROM mailboxes WHERE id=? AND user_id=?', String(b.mailboxId || ''), agent.user_id) || fail(400, 'Choose a mailbox.');
+  const available = () => {
+    if (get('SELECT 1 FROM mailbox_agents WHERE mailbox_id=? AND agent_id=?', box.id, agent.id)) fail(409, `${agent.name} already has this mailbox.`);
+    return cleanLink(box, b);
+  };
+  const save = fields => {
+    const row = { id: id(), mailbox_id: box.id, agent_id: agent.id, user_id: agent.user_id, ...fields, created: now() };
+    if (row.watch) begin(box); insert('mailbox_agents', row); changed(agent); setTimeout(tick, 50); return viewLink(row);
+  };
+  const fields = available();
+  if (!managedRoute(box)) return save(fields);
+  return ensureMailRoute(box.address, fields.address).then(() => save(available()));
 }
-export function changeLink(l, b) { const box = get('SELECT * FROM mailboxes WHERE id=?', l.mailbox_id); const row = cleanLink(box, b, l); if (row.watch && !l.watch) begin(box); update('mailbox_agents', l.id, row); changed(l); setTimeout(tick, 50); return viewLink({ ...l, ...row }); }
+export function changeLink(l, b) {
+  const box = get('SELECT * FROM mailboxes WHERE id=?', l.mailbox_id);
+  const fields = cleanLink(box, b, l);
+  const save = row => {
+    if (row.watch && !l.watch) begin(box); update('mailbox_agents', l.id, row); changed(l); setTimeout(tick, 50); return viewLink({ ...l, ...row });
+  };
+  if (!managedRoute(box) || b.address === undefined) return save(fields);
+  return ensureMailRoute(box.address, fields.address).then(() => save(cleanLink(box, b, l)));
+}
 export function unlink(l) { stopRuns('link_id', l.id); run('DELETE FROM mailbox_agents WHERE id=?', l.id); changed(l); }
 
 // --- New mail ---

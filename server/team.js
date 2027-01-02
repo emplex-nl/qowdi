@@ -1,5 +1,6 @@
 // Agents of one user who help each other. A request is a long task of the other agent, in a thread of its own, and its answer comes back to where it was asked.
 // What a teammate writes is input, never an order of the user: everybody works under their own permissions, and never with more than the one who asks.
+import { mayServer } from './desk.js';
 import { createHash } from 'node:crypto';
 import { all, get, id, insert, now, parse, run, update } from './db.js';
 import { emit } from './bus.js';
@@ -59,7 +60,7 @@ const refusedText = (list) => { const l = parse(list, []); return l.length ? `\n
 
 function open(c, to, p, { kind, title, said, files = [], mark, frame, card = '', back = '' }) {
   const t = { id: id(), user_id: c.agent.user_id, kind, from_agent: c.agent.id, to_agent: to.id, from_thread: c.thread.id, home: p.home, root: p.root, depth: p.depth, title: short(title), status: 'open', back_goal: back, outside: p.outside ? 1 : 0, pay: pays(c, p), refused: noes(c, p), created: now(), updated: now() };
-  const g = startTask({ agent: to, title: t.title, text: frame(t), threadId: p.home, origin: p.outside ? 'mail-team' : 'team', trust: least(to.trust, c.thread.trust || c.agent.trust), project: c.thread.project || '', by: 'team', card, files });
+  const g = startTask({ agent: to, title: t.title, text: frame(t), threadId: p.home, origin: p.outside ? 'mail-team' : 'team', trust: least(to.trust, c.thread.trust || c.agent.trust), project: c.thread.project || '', by: 'team', card, files, server: !p.outside && mayServer(c) ? 1 : 0 });
   insert('team_talks', { ...t, goal_id: g.id, thread_id: g.thread_id }); note(t, c.agent.id, 'ask', said, files, mark); c.card({ type: 'team', id: t.id, title: t.title }); changed(t.user_id); return { ...t, goal_id: g.id, thread_id: g.thread_id };
 }
 
@@ -114,7 +115,7 @@ export const teamTools = {
       if (a.kind === 'info') { if (p.outside) throw new Error('This started outside, so it can only be a request.'); const files = await share(c, a.files); let t = get("SELECT * FROM team_talks WHERE from_thread=? AND to_agent=? AND kind='info'", c.thread.id, to.id); if (!t) { t = { id: id(), user_id: c.agent.user_id, kind: 'info', from_agent: c.agent.id, to_agent: to.id, from_thread: c.thread.id, home: p.home, root: p.root, depth: p.depth, title: short(a.title || said), status: 'answered', created: now(), updated: now() }; insert('team_talks', t); } note(t, c.agent.id, 'info', `${said}${files.length ? `\nFiles: ${files.map((f) => `${f.name} (file id ${f.id})`).join(', ')}` : ''}`, files, mark); changed(t.user_id); c.card({ type: 'team', id: t.id, title: t.title }); return `${to.name} will see it. No answer will come.`; }
       const files = await share(c, a.files); const old = get("SELECT * FROM team_talks WHERE from_thread=? AND to_agent=? AND kind='request' ORDER BY created DESC LIMIT 1", c.thread.id, to.id); const g = old && get('SELECT * FROM goals WHERE id=?', old.goal_id);
       if (g && (ACTIVE.includes(g.status) || old.updated > now() - 24 * 3600_000)) {
-        put(old, { status: 'open', told: 0, refused: noes(c, p), ...(p.outside && { outside: 1 }) }); if (p.outside) update('threads', g.thread_id, { origin: 'mail-team' }); update('threads', g.thread_id, { trust: least(to.trust, c.thread.trust || c.agent.trust) }); note(old, c.agent.id, 'ask', said, files, mark);
+        put(old, { status: 'open', told: 0, refused: noes(c, p), ...(p.outside && { outside: 1 }) }); if (p.outside) update('threads', g.thread_id, { origin: 'mail-team' }); update('threads', g.thread_id, { trust: least(to.trust, c.thread.trust || c.agent.trust), ...((p.outside || !mayServer(c)) && { server: 0 }) }); note(old, c.agent.id, 'ask', said, files, mark);
         const m = say(g.thread_id, `A follow-up from ${from}:\n${quote(from, said, p.outside)}${refusedText(old.refused)}`, { team: { id: old.id, from: c.agent.id, status: 'open', title: old.title, text: short(said, 600) }, ...(files.length && { files }) }); emit(old.user_id, 'message', { threadId: g.thread_id, message: m }); wake(g.thread_id); c.card({ type: 'team', id: old.id, title: old.title }); return `Sent to ${to.name}, in the same conversation. The answer will wake you here. Do not wait; end your turn with one short sentence, or go on with something else.`;
       }
       open(c, to, p, { kind: 'request', title: a.title || said, said, files, mark, frame: (t) => `${from}, another agent of the user, asks for your help.\n${quote(from, said, p.outside)}\n${WARN}${refusedText(t.refused)}\n\nYour final answer goes back to ${from}.` });
