@@ -2,10 +2,11 @@ import { CopyButton, Segmented } from '@lobehub/ui';
 import { AudioLines, Box, Braces, FileText, Image, KeyRound, Layers, Library, MessageSquare, Mic } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ago, attempt, call, copy, count, del, get, money, post, useLoad, useStore } from '../lib.js';
+import { isCloud, nameOf } from '../providers.jsx';
 import { Btn, Choose, Do, Field, Form, IconButton, Loaded, More, Nothing, Sheet, Sure, Text } from '../ui.jsx';
 import { at, contentOf, fetchV1, formOf, size, useV1, useWatch, v1 } from './api.js';
 
-const KIND = { chat: 'Chat', image: 'Images', speech: 'Speech', transcription: 'Transcription', transcribe: 'Transcription', embedding: 'Embeddings' };
+const KIND = { chat: 'Chat', live: 'Live calls', image: 'Images', speech: 'Speech', transcription: 'Transcription', transcribe: 'Transcription', embedding: 'Embeddings' };
 const day = (d) => new Date(`${d}T12:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const Pick = ({ label, value, onChange, options }) => <Segmented aria-label={label} value={value} onChange={onChange} options={options.map(([value, label]) => ({ value, label }))} style={{ justifySelf: 'start' }} />;
 const Light = ({ ok }) => <span className={`light ${ok ? 'ok' : 'no'}`} role="img" aria-label={ok ? 'OK' : 'Error'} />;
@@ -20,7 +21,7 @@ export function Usage() {
     if (!sum('requests')) return <Nothing>No requests yet</Nothing>;
     return <><div className="numbers">{[['Tokens', count(sum('tokens'))], ['Requests', count(sum('requests'))], ['Cost', money(sum('cost'))]].map(([k, v]) => <div key={k}><span className="muted small">{k}</span><b>{v}</b></div>)}</div>
       <figure><div className="bars" role="img" aria-label={`Tokens per day. Busiest day: ${count(top)}.`}>{all.map((x) => <div key={x.day} className={x.tokens ? undefined : 'none'} title={`${day(x.day)}: ${count(x.tokens)} tokens`} style={{ height: `${x.tokens / top * 100}%` }} />)}</div><figcaption className="row muted small"><span className="grow">{day(all[0].day)}</span><span>Today</span></figcaption></figure>
-      <section><h2>Models</h2><ul className="list">{d.models.map((m, i) => <li key={i} className="row"><span className="tx"><span className="t cut">{m.model}</span><span className="d cut">{KIND[m.kind] || m.kind} · {m.engine === 'local' ? 'Local' : 'OpenRouter'}</span></span><span className="tx end"><span className="t">{/chat|embedding/.test(m.kind) ? `${count(m.input + m.output)} tokens` : many(m.requests, 'request')}</span><span className="d">{m.cost ? money(m.cost) : 'Free'}</span></span></li>)}</ul></section></>;
+      <section><h2>Models</h2><ul className="list">{d.models.map((m, i) => <li key={i} className="row"><span className="tx"><span className="t cut">{m.model}</span><span className="d cut">{KIND[m.kind] || m.kind} · {m.engine === 'local' ? 'Local' : nameOf(m.engine)}</span></span><span className="tx end"><span className="t">{/chat|embedding/.test(m.kind) ? `${count(m.input + m.output)} tokens` : many(m.requests, 'request')}</span><span className="d">{m.cost ? money(m.cost) : 'Free'}</span></span></li>)}</ul></section></>;
   }}</Loaded></>;
 }
 
@@ -48,7 +49,7 @@ export function Keys() {
 const SIGN = { chat: MessageSquare, image: Image, speech: AudioLines, transcribe: Mic, embedding: Braces }; const PLAY = { chat: 'playground', image: 'images', speech: 'speech', transcribe: 'transcription' };
 export function Models() {
   const list = useV1('models'); const ready = useStore((s) => s.me.status.state.ready);
-  return <><Loaded of={list}>{({ data }) => <ul className="list">{data.map((m) => { const I = SIGN[m.kind] || Box; return <li key={m.kind} className="row"><I size={18} aria-hidden="true" className="muted" /><span className="tx"><span className="t cut">{m.id}</span><span className="d cut">{KIND[m.kind]} · {m.owned_by === 'openrouter' ? 'OpenRouter' : ready[m.kind] ? 'Ready' : 'Starts when used'}</span></span><CopyButton content={m.id} />{PLAY[m.kind] && <a className="small" href={`/platform/${PLAY[m.kind]}`}>Try</a>}</li>; })}</ul>}</Loaded><p className="muted small">Change them in <a href="/settings/models">Settings</a>.</p></>;
+  return <><Loaded of={list}>{({ data }) => <ul className="list">{data.map((m) => { const I = SIGN[m.kind] || Box; return <li key={m.kind} className="row"><I size={18} aria-hidden="true" className="muted" /><span className="tx"><span className="t cut">{m.id}</span><span className="d cut">{KIND[m.kind]} · {isCloud(m.owned_by) ? nameOf(m.owned_by) : ready[m.kind] ? 'Ready' : 'Starts when used'}</span></span><CopyButton content={m.id} />{PLAY[m.kind] && <a className="small" href={`/platform/${PLAY[m.kind]}`}>Try</a>}</li>; })}</ul>}</Loaded><p className="muted small">Change them in <a href="/settings/models">Settings</a>.</p></>;
 }
 
 const PURPOSE = { assistants: 'Search', batch: 'Batch', batch_output: 'Batch result', vision: 'Vision', user_data: 'Input', evals: 'Evals' };

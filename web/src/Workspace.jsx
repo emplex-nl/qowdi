@@ -1,15 +1,16 @@
 import { Highlighter, Input, Tree } from '@lobehub/ui';
 import { File, FileCode, FileCog, FileImage, FileText } from 'lucide-react';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { ago, attempt, del, go, post, tell, useHear, useLoad, useStore } from './lib.js';
+import { ago, attempt, del, go, post, tell, useHear, useLoad, useStore, wide } from './lib.js';
 import { Btn, Calm, Choices, Do, Field, Form, Icon, IconButton, Loaded, Nothing, Sheet, Text } from './ui.jsx';
 import { isHere, look, picture, servePages, useDevice } from './device.js';
 import { handheld } from './Apps.jsx';
+import { Bar, Browser } from './Browser.jsx';
 import { Patch, langOf } from './Messages.jsx';
 
 // What happens in a code session, next to the conversation: its files, the app itself, its Git and a terminal
 const Terminal = lazy(() => import('./Terminal.jsx'));
-export const Workspace = ({ thread, tab, busy }) => tab === 'terminal' ? <Suspense fallback={<div className="apptools" />}><Terminal thread={thread} /></Suspense> : tab === 'app' ? <Running thread={thread} busy={busy} /> : tab === 'files' ? <Files key={String(thread.online)} thread={thread} /> : <Changes key={String(thread.online)} thread={thread} busy={busy} />;
+export const Workspace = ({ thread, tab, busy, agent, away, onClose }) => tab === 'terminal' ? <Suspense fallback={<div className="apptools" />}><Terminal thread={thread} /></Suspense> : tab === 'app' ? <Browser agent={agent} spot={thread.id} onClose={onClose} app={(close) => away ? <><Bar onClose={close} />{away}</> : <Running thread={thread} busy={busy} onClose={close} />} /> : tab === 'files' ? <Files key={String(thread.online)} thread={thread} /> : <Changes key={String(thread.online)} thread={thread} busy={busy} />;
 
 const changedIn = (text = '') => { const m = new Map(); for (const p of text.split(/^(?=diff --git )/m)) { if (p.startsWith('diff --git ')) m.set(/^\+\+\+ b\/(.+)$/m.exec(p)?.[1] || /^--- a\/(.+)$/m.exec(p)?.[1] || p.split('\n')[0].split(' b/').at(-1), /^new file/m.test(p) ? 'New' : 'Changed'); else for (const l of p.split('\n')) if (l.startsWith('?? ')) m.set(l.slice(3), 'New'); } return m; };
 
@@ -72,7 +73,7 @@ function Here({ port, path, round, onPath, onFault }) {
   useEffect(() => { const f = (e) => { const d = e.detail; if (d.path) on.current.onPath(d.path); else on.current.onFault(d.fresh ? { fresh: true } : { text: d.text, path: d.at }); }; addEventListener('qowdi:look', f); return () => removeEventListener('qowdi:look', f); }, []);
   useEffect(() => {
     let was = ''; let load = true; let away = false; let n = 0; let raf; const el = box.current;
-    const covered = (r) => { for (let i = 0; i < 5; i++) for (let j = 0; j < 7; j++) { const x = r.left + 6 + (r.width - 12) * i / 4; const y = r.top + 6 + (r.height - 12) * j / 6; if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight && document.elementFromPoint(x, y) !== el) return true; } return false; };
+    const covered = (r) => { for (let i = 0; i < 9; i++) for (let j = 0; j < 7; j++) { const x = r.left + 6 + (r.width - 12) * i / 8; const y = r.top + 6 + (r.height - 12) * j / 6; if (x >= 0 && y >= 0 && x < innerWidth && y < innerHeight && document.elementFromPoint(x, y) !== el) return true; } return false; };
     const step = () => {
       raf = requestAnimationFrame(step); const r = el.getBoundingClientRect(); if (r.width < 20 || r.height < 20) { if (was) { was = ''; look({ hide: true }).catch(() => {}); } return; }
       if (n++ % 6 === 0) { const c = covered(r); if (c !== away) { away = c; was = ''; if (c) picture().then((p) => { if (!away) return; if (p) el.style.backgroundImage = `url(${p})`; return look({ hide: true }); }).catch(() => {}); } }
@@ -88,15 +89,17 @@ function Here({ port, path, round, onPath, onFault }) {
 // The Mac and iPhone apps from before previews had a name of their own do not show them.
 const old = (url) => !!window.qowdiApp && Number(window.qowdiBuild || 0) <= 202701011641 && new URL(url).hostname !== location.hostname;
 // The app this session makes. It runs on the computer with Qowdi, and shows here on a port of its own.
-function Running({ thread, busy }) {
+function Running({ thread, busy, onClose }) {
   const { id, place } = thread; const device = useDevice(); const mac = place === 'device' && !!device && isHere(device, thread); const [pages, setPages] = useState(0);
   const app = useLoad(`code/${id}/app`, ['app', 'faults', 'threads']); const a = app.data; const [round, setRound] = useState(0); const [slim, setSlim] = useState(false); const [log, setLog] = useState(false); const [other, setOther] = useState(false); const tried = useRef(false); const was = useRef(busy);
   // The page inside says where it is. You can also type where to go.
   const [path, setPath] = useState('/'); const [goal, setGoal] = useState('/'); const frame = useRef(); const port = a?.state === 'running' ? a.port || pages : 0; const here = mac && device.look; const host = port && (here || !a.url) ? `localhost:${port}` : a?.url ? new URL(a.url).host : '';
   useEffect(() => { setPages(0); if (here && a?.state === 'running' && a.root) servePages(thread.cwd, a.root).then(setPages, (e) => tell(e.message)); }, [here, a?.state, a?.root]);
   const heard = useRef(Promise.resolve()); const fault = (b) => { heard.current = heard.current.then(() => post(`code/${id}/faults`, b)).catch(() => {}); };
-  useEffect(() => { const f = (e) => { if (e.source === frame.current?.contentWindow && e.data?.qowdi === 'page' && typeof e.data.path === 'string') setPath(e.data.path); }; addEventListener('message', f); return () => removeEventListener('message', f); }, []);
-  const visit = (to) => { setGoal(to); setPath(to); setRound((n) => n + 1); }; const typed = (v) => visit(`/${v.trim().replace(/^https?:\/\//i, '').replace(new RegExp(`^(${host.replaceAll('.', '\\.')}|localhost(:\\d+)?)(?=/|$)`, 'i'), '').replace(/^\/+/, '')}`);
+  useEffect(() => { const f = (e) => { if (e.source === frame.current?.contentWindow && e.data?.qowdi === 'page' && typeof e.data.path === 'string') been(e.data.path); }; addEventListener('message', f); return () => removeEventListener('message', f); }, []);
+  // Where you have been in the app, for the two arrows
+  const way = useRef({ list: ['/'], at: 0 }).current; const been = (to) => { if (way.list[way.at] !== to) { way.list.splice(++way.at, Infinity, to); } setPath(to); };
+  const visit = (to) => { setGoal(to); been(to); setRound((n) => n + 1); }; const step = (d) => { way.at += d; visit(way.list[way.at]); }; const typed = (v) => visit(`/${v.trim().replace(/^https?:\/\//i, '').replace(new RegExp(`^(${host.replaceAll('.', '\\.')}|localhost(:\\d+)?)(?=/|$)`, 'i'), '').replace(/^\/+/, '')}`);
   useHear('changed', (e) => { if (e.what === 'app' && e.threadId === id) setLog(false); });
   const start = async (command) => { await post(`code/${id}/app`, command ? { command } : {}); setOther(false); await app.reload(); };
   // Opening the preview is enough to see the app. Only a command on your own files waits for a tap.
@@ -106,13 +109,13 @@ function Running({ thread, busy }) {
   // While it starts, its output is the progress
   useEffect(() => { if (a?.state !== 'starting' && !log) return; const t = setInterval(app.reload, 1500); return () => clearInterval(t); }, [a?.state, log]);
   const fix = (what, text) => post(`threads/${id}/messages`, { content: `${what}\n\n\`\`\`\n${text.replaceAll('```', "'''").trim()}\n\`\`\`` }); const wrong = a?.state === 'running' ? a.faults || [] : [];
-  if (!a) return <div className="fill"><Loaded of={app}>{() => null}</Loaded></div>;
+  if (!a) return <><Bar onClose={onClose} /><div className="fill"><Loaded of={app}>{() => null}</Loaded></div></>;
   const local = (p) => `http://localhost:${port}${p}`; const native = !!(here && port); const at = (p) => native ? local(p) : p === '/' ? a.url : `${a.url}?to=${encodeURIComponent(p)}`; const on = a.state === 'running'; const output = () => <pre className="applog" ref={(e) => { if (e) e.scrollTop = e.scrollHeight; }}>{a.log.trim() || 'No output yet'}</pre>;
-  return <><div className="apptools">{on && (native || a.url) && !log ? <form className="grow" key={path} onSubmit={(e) => { e.preventDefault(); typed(new FormData(e.currentTarget).get('url')); }}><Text name="url" size="small" aria-label="Address" defaultValue={`${host}${path === '/' ? '' : path}`} onFocus={(e) => e.target.select()} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" /></form> : <span className="grow muted small cut">{on ? a.command : a.state === 'starting' ? <span className="shine" role="status">Starting…</span> : ''}</span>}
-      {on && (native || a.url) && <><IconButton icon="reload" label="Reload" onClick={() => visit(path)} /><span className="desk"><IconButton icon="phone" label="Phone width" on={slim} onClick={() => setSlim(!slim)} /></span><IconButton icon="open" label="Open in a new tab" onClick={() => window.open(at(path), '_blank', 'noopener')} /></>}
-      {on && !a.page && <IconButton icon="terminal" label="Output" on={log} onClick={() => setLog(!log)} />}{(on || a.state === 'starting') && <IconButton icon="stop" label="Stop the app" onClick={() => attempt(async () => { tried.current = true; await del(`code/${id}/app`); await app.reload(); })} />}</div>
+  const shows = on && (native || a.url); const stop = () => attempt(async () => { tried.current = true; await del(`code/${id}/app`); await app.reload(); });
+  return <><Bar url={shows && !log ? `${host}${path === '/' ? '' : path}` : ''} onGo={shows && !log ? typed : undefined} back={shows && way.at > 0} forward={shows && way.at < way.list.length - 1} onBack={() => step(-1)} onForward={() => step(1)} onReload={shows ? () => visit(path) : undefined} out={shows ? at(path) : ''} onClose={onClose}
+    more={[shows && wide() && ['phone', slim ? 'Full width' : 'Phone width', () => setSlim(!slim)], on && !a.page && ['terminal', log ? 'Show the app' : 'Output', () => setLog(!log)], (on || a.state === 'starting') && ['stop', 'Stop the app', stop]]}>{on ? a.command : a.state === 'starting' ? <span className="shine" role="status">Starting…</span> : ''}</Bar>
     {on && !busy && !!wrong.length && <div className="fault" role="status"><span className="grow lines">{wrong.length > 1 ? `${wrong.length} errors. ` : ''}{wrong[0].text.split('\n')[0]}</span><Do act={() => fix('The app shows this error. Fix it.', wrong.map((f) => `${f.path ? `${f.path}: ` : ''}${f.text}`).join('\n'))}>Fix</Do></div>}
-    {on && log ? output() : native ? <div className={`stagebox ${slim ? 'slim' : ''}`}><Here port={port} path={goal} round={round} onPath={setPath} onFault={fault} /></div> : on && a.url && old(a.url) ? <div className="fill"><Calm icon="download" title="Update the app to see it here" /></div> : on && a.url ? <div className={`stagebox ${slim ? 'slim' : ''}`}><iframe ref={frame} key={`${a.url}${round}`} title="App preview" src={at(goal)} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock" allow="fullscreen; clipboard-write" /></div>
+    {on && log ? output() : native ? <div className={`stagebox ${slim ? 'slim' : ''}`}><Here port={port} path={goal} round={round} onPath={been} onFault={fault} /></div> : on && a.url && old(a.url) ? <div className="fill"><Calm icon="download" title="Update the app to see it here" /></div> : on && a.url ? <div className={`stagebox ${slim ? 'slim' : ''}`}><iframe ref={frame} key={`${a.url}${round}`} title="App preview" src={at(goal)} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock" allow="fullscreen; clipboard-write" /></div>
       : a.state === 'starting' ? output() : <div className="fill offapp">
         {on && a.near && !native && !mac && <Btn type="button" main href={a.near} target="_blank" rel="noreferrer">Open {new URL(a.near).host}</Btn>}{a.why && !(on && mac) && <p role={on ? undefined : 'alert'}>{a.why}</p>}{on && mac && !here && <p>Install the new Mac app to see it here</p>}{on && port > 0 && !native && !handheld && <Btn type="button" main href={local('/')} target="_blank" rel="noreferrer">Open localhost:{port}</Btn>}{a.state === 'stopped' && a.why && a.log.trim() && output()}
         {!on && (!a.command && !a.page && !other ? <><Calm icon="screen" title={busy ? 'Your app shows here when it runs' : 'Nothing to run yet'}>{!busy && <Btn type="button" size="small" onClick={() => setOther(true)}>Enter a command</Btn>}</Calm></>

@@ -16,7 +16,7 @@ import SwiftUI
                 CommandGroup(replacing: .newItem) { Button("New Chat") { show("/chat/new") }.keyboardShortcut("n") }
                 CommandGroup(replacing: .appSettings) { Button("Settings…") { show("/settings") }.keyboardShortcut(",") }
                 CommandGroup(before: .toolbar) {
-                    ForEach(Array([("Chat", "/"), ("Watching", "/watching"), ("Code", "/code"), ("Pictures", "/pictures"), ("API", "/platform")].enumerated()), id: \.offset) { i, p in
+                    ForEach(Array([("Chat", "/"), ("Tasks", "/tasks"), ("Code", "/code"), ("Pictures", "/pictures"), ("API", "/platform")].enumerated()), id: \.offset) { i, p in
                         Button(p.0) { show(p.1) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
                     }
                     Divider()
@@ -27,10 +27,10 @@ import SwiftUI
         MenuBarExtra("Qowdi", systemImage: "house") {
             Button("Open Qowdi") { show(nil) }
             Button("New Chat") { show("/chat/new") }
-            Button("Watching") { show("/watching") }
+            Button("Tasks") { show("/tasks") }
             Divider()
             if let engine = listener.engine {
-                Picker("Models", selection: Binding(get: { engine }, set: { e in Task { await listener.use(e) } })) { Text("Local").tag("local"); Text("OpenRouter").tag("openrouter") }
+                Picker("Models", selection: Binding(get: { engine }, set: { e in Task { await listener.use(e) } })) { Text("Local").tag("local"); Text("OpenRouter").tag("openrouter"); Text("Venice").tag("venice") }
             } else { Text("Not connected") }
             if device.on { Text("Your agents can use \(device.folders.count == 1 ? "1 folder" : "\(device.folders.count) folders") on this Mac") }
             Divider()

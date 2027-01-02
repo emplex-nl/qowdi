@@ -7,7 +7,7 @@ import { saveSecret, secret } from './config.js';
 import { fail } from './fail.js';
 
 const MOST = 200;
-const FIELDS = { login: ['username', 'password', 'code'], card: ['holder', 'number', 'expiry', 'month', 'year', 'cvc'], secret: ['value'] };
+const FIELDS = { login: ['username', 'password', 'code', 'old_password'], card: ['holder', 'number', 'expiry', 'month', 'year', 'cvc'], secret: ['value'] };
 const line = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 
 // Sealed with a key that lives outside the database, so a copy of the database alone opens nothing.
@@ -24,12 +24,18 @@ export function siteOf(raw) {
   return host;
 }
 export const fits = (host, site) => !!site && (host === site || host.endsWith(`.${site}`));
+// On these every customer has a name of their own in front, so the part behind it belongs to nobody in particular.
+const SHARED = /^((github|gitlab|azurewebsites|cloudfront|amazonaws|blogspot|web|pages|workers|r2|vercel|netlify|herokuapp|firebaseapp|onrender|fly|railway|glitch|replit|surge|myshopify|wordpress|wixsite|webflow|notion|ngrok(-free)?|trycloudflare|supabase|duckdns|azurestaticapps)\.(io|app|dev|com|net|me|sh|site|co|org))$/;
+export const shared = (site) => SHARED.test(site);
+const base = (h) => { const p = h.split('.'); const two = p.slice(-2).join('.'); return /^(co|com|org|net|gov|ac|edu)\.[a-z]{2}$/.test(two) || SHARED.test(two) ? p.slice(-3).join('.') : two; };
+export const sameOwner = (a, b) => !!a && !!b && base(a.toLowerCase()) === base(b.toLowerCase());
 
 const luhn = (n) => [...n].reverse().reduce((s, d, i) => { let x = Number(d); if (i % 2) { x *= 2; if (x > 9) x -= 9; } return s + x; }, 0) % 10 === 0;
 function clean(kind, b, old = {}) {
   const has = (k) => b[k] !== undefined && String(b[k]).trim() !== '';
   if (kind === 'login') {
     const v = { username: b.username === undefined ? old.username || '' : line(b.username, 320), password: has('password') ? String(b.password).slice(0, 1000) : old.password || '', otp: has('otp') ? otpKey(b.otp) : old.otp || '' };
+    if (old.before && !has('password')) Object.assign(v, { before: old.before, beforeAt: old.beforeAt });
     if (!v.password && !v.username) fail(400, 'Fill in a username or a password.'); return v;
   }
   if (kind === 'card') {
@@ -70,13 +76,41 @@ export function told(agent) {
   const does = { login: (x) => `login for ${x.site}${x.hint ? `, ${x.hint}` : ''} (fields username, password${x.code ? ', code' : ''})`, card: (x) => `payment card ${x.hint} (fields ${FIELDS.card.join(', ')})`, secret: (x) => `secret for ${x.site} (field value)` };
   return `Your vault. You can use these, but you never see the values and never ask for them:\n${l.map((x) => `- [${x.id}] ${x.name}: ${does[x.kind](x)}`).join('\n')}`;
 }
-export function newLogin(agent, { site, username }) {
-  const at = siteOf(site); const user = line(username, 320); if (!user) throw new Error('Say which username or email address the account gets.'); const LETTERS = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const password = `${Array.from({ length: 20 }, () => LETTERS[randomInt(LETTERS.length)]).join('').replace(/(.{5})(?=.)/g, '$1-')}${randomInt(10)}a`;
-  return add(agent, { kind: 'login', name: at, site: at, username: user, password });
+const pickOf = (set) => set[randomInt(set.length)];
+// A password with the kinds of characters nearly every site wants. Letters that look alike are left out, for when somebody has to read it.
+export function password({ length = 20, symbols = '-' } = {}) {
+  const n = Math.floor(Number(length)); if (!(n >= 8 && n <= 64)) throw new Error('A password has 8 to 64 characters.');
+  const sets = ['abcdefghijkmnopqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789']; const signs = [...new Set(String(symbols ?? ''))].filter((c) => /[!-/:-@[-`{-~]/.test(c)).join(''); if (signs) sets.push(signs);
+  const out = sets.map(pickOf); const most = sets.slice(0, 3).join(''); while (out.length < n) out.push(pickOf(signs && randomInt(8) === 0 ? signs : most));
+  for (let i = out.length - 1; i > 0; i--) { const j = randomInt(i + 1); [out[i], out[j]] = [out[j], out[i]]; }
+  return out.join('');
 }
+export function newLogin(agent, { site, username, name, length, symbols, another }) {
+  const at = siteOf(site); if (shared(at)) throw new Error(`Many owners share ${at}. Give the full name of the site.`); const user = line(username, 320); if (!user) throw new Error('Say which username or email address the account gets.');
+  const had = all("SELECT * FROM vault WHERE agent_id=? AND kind='login'", agent.id).find((r) => fits(at, r.site) || fits(r.site, at)); if (had && another !== true) throw new Error(`There is a login for this site already: [${had.id}] ${had.name}, ${had.hint}. Use that one. Only when the user wants a second account there, call this again with another: true.`);
+  return add(agent, { kind: 'login', name: name || at, site: at, username: user, password: password({ length, symbols }) });
+}
+// After a reset. The one before stays in the entry, because the page that changes it asks for both, and the site can still refuse the new one.
+export function renew(row, { length, symbols, undo, refused }) {
+  const old = open(row); let v;
+  if (undo) { if (!old.before) throw new Error('There is no earlier password to go back to.'); v = { ...old, password: old.before, before: old.password, beforeAt: now() }; }
+  else v = { ...old, password: password({ length, symbols }), ...(!refused && { before: old.password, beforeAt: now() }) };
+  update('vault', row.id, { sealed: seal(v, `${row.id} ${row.agent_id}`) }); changed(row);
+}
+const CHARS = { hex: '0123456789abcdef', letters: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789' };
+export function newSecret(agent, { name, site, format = 'letters', length }) {
+  const words = format === 'words'; const n = Math.floor(Number(length) || (words ? 6 : 40)); if (words ? n < 5 || n > 20 : n < 16 || n > 200) throw new Error(words ? 'Take 5 to 20 words.' : 'Take 16 to 200 characters.');
+  const value = words ? Array.from({ length: n }, () => Array.from({ length: 3 }, () => pickOf('bdfghjklmnprstvz') + pickOf('aeiou')).join('')).join('-') : format === 'base64' ? randomBytes(n).toString('base64').slice(0, n) : Array.from({ length: n }, () => pickOf(CHARS[format] || CHARS.letters)).join('');
+  return keepSecret(agent, { name, site, value });
+}
+export function keepSecret(agent, { name, site, value }) {
+  const at = siteOf(site); const n = line(name, 60); if (!n) throw new Error('Give it a name.'); if (shared(at)) throw new Error(`Many owners share ${at}. Give the full name of the site.`);
+  if (get("SELECT 1 FROM vault WHERE agent_id=? AND site=? AND lower(name)=lower(?) AND kind='secret'", agent.id, at, n)) throw new Error(`“${n}” is in your vault already for this site. Nothing was replaced. Give this one another name.`);
+  return add(agent, { kind: 'secret', name: n, site: at, value });
+}
+export const keepCode = (row, otp) => change(row, { otp });
 function otpKey(raw) {
-  let t = line(raw, 500); if (!t) return ''; if (/^otpauth:/i.test(t)) { try { t = new URL(t).searchParams.get('secret') || ''; } catch { t = ''; } }
+  let t = line(raw, 500); if (!t) return ''; if (/^otpauth:/i.test(t)) { let u; try { u = new URL(t).searchParams; } catch { u = new URLSearchParams(); } if (/^otpauth:\/\/hotp/i.test(t) || !['', '6'].includes(u.get('digits') || '') || !['', '30'].includes(u.get('period') || '') || !/^(sha-?1)?$/i.test(u.get('algorithm') || '')) fail(400, 'This site uses a kind of code that the vault cannot make. Keep it in an authenticator app.'); t = u.get('secret') || ''; }
   t = t.replace(/[\s=-]/g, '').toUpperCase(); if (!/^[A-Z2-7]{16,}$/.test(t)) fail(400, 'That setup key is not right. It is the long code a site shows when you turn on an authenticator app.'); return t;
 }
 export function oneTime(k, at = now()) {
@@ -87,16 +121,26 @@ export function oneTime(k, at = now()) {
 // The real values, for the one moment they are needed.
 export function values(row) {
   const v = open(row); update('vault', row.id, { used: now() });
-  return row.kind === 'login' ? { username: v.username, password: v.password, ...(v.otp && { code: oneTime(v.otp) }) } : row.kind === 'card' ? { ...v, expiry: `${v.month}/${v.year.slice(2)}` } : v;
+  return row.kind === 'login' ? { username: v.username, password: v.password, ...(v.otp && { code: oneTime(v.otp) }), ...(v.before && { old_password: v.before }) } : row.kind === 'card' ? { ...v, expiry: `${v.month}/${v.year.slice(2)}` } : v;
 }
 export const fieldsOf = (row) => FIELDS[row.kind].filter((f) => f !== 'code' || row.code);
 
 // Whatever a site or program says back, the values are taken out before the model or the chat gets it.
-export function scrub(agent, text) {
-  let out = String(text); const rows = all('SELECT * FROM vault WHERE agent_id=?', agent.id); if (!rows.length) return out;
-  const gone = []; for (const r of rows) { let v; try { v = open(r); } catch { continue; } if (v.password) gone.push([v.password, r.name], [Buffer.from(`${v.username}:${v.password}`).toString('base64'), r.name]); if (v.otp) gone.push([v.otp, r.name]); if (v.value) gone.push([v.value, r.name]); if (v.number) out = out.replace(new RegExp(`(?<!\\d)${[...v.number].join('[ -]?')}(?!\\d)`, 'g'), `[${r.name}]`); }
-  for (const [t, name] of gone.sort((a, b) => b[0].length - a[0].length)) if (t.length >= 4) for (const s of new Set([t, encodeURIComponent(t), JSON.stringify(t).slice(1, -1), t.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')])) out = out.replaceAll(s, `[${name}]`);
-  return out;
+export const scrub = (agent, text) => scrubber(agent)(text);
+export function scrubber(agent) {
+  const gone = []; const cards = [];
+  for (const r of all('SELECT * FROM vault WHERE agent_id=?', agent.id)) {
+    let v; try { v = open(r); } catch { continue; } const put = (...l) => gone.push(...l.filter(Boolean).map((t) => [t, r.name]));
+    for (const p of [v.password, v.before]) if (p) put(p, Buffer.from(`${v.username}:${p}`).toString('base64'));
+    if (v.otp) put(v.otp, v.otp.toLowerCase(), v.otp.match(/.{1,4}/g).join(' '), v.otp.toLowerCase().match(/.{1,4}/g).join(' '), v.otp.match(/.{1,4}/g).join('-'));
+    if (v.value) { put(v.value); if (v.value.includes('\n')) put(...v.value.split('\n').map((x) => x.trim()).filter((x) => x.length >= 8 && !x.startsWith('-----'))); }
+    if (v.number) cards.push([new RegExp(`(?<!\\d)${[...v.number].join('[ -]?')}(?!\\d)`, 'g'), r.name]);
+  }
+  const list = gone.filter(([t]) => t.length >= 4).sort((a, b) => b[0].length - a[0].length).flatMap(([t, name]) => [...new Set([t, encodeURIComponent(t), JSON.stringify(t).slice(1, -1), t.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')])].map((s) => [s, name]));
+  const one = (text) => { let out = String(text); for (const [re, name] of cards) out = out.replace(re, `[${name}]`); for (const [s, name] of list) out = out.replaceAll(s, `[${name}]`); return out; };
+  // The same for everything in an object, such as the input of a tool.
+  one.deep = (o) => !list.length && !cards.length ? o : typeof o === 'string' ? one(o) : Array.isArray(o) ? o.map(one.deep) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, one.deep(v)])) : o;
+  return one;
 }
 // "Authorization: Bearer {{value}}": the names in double braces become the real thing, in the address, the headers and the text.
 export function put(text, v, how = (x) => x) {

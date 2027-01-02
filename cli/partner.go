@@ -118,6 +118,8 @@ func providerName(k string) string {
 		return "Local models"
 	case "openrouter":
 		return "OpenRouter"
+	case "venice":
+		return "Venice"
 	}
 	return partnerName[k]
 }

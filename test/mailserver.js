@@ -2,7 +2,8 @@
 import { createServer } from 'node:net';
 const listen = (s) => new Promise((ok) => s.listen(0, '127.0.0.1', () => ok(s)));
 export async function mailServer(user, password) {
-  const box = { mails: [], sent: [], kept: [], commands: [] };
+  const box = { mails: [], sent: [], kept: [], commands: [], came: [] }; // `came`: when a mail arrived, for the ones that are older than now
+  const push = box.mails.push; box.mails.push = function (...l) { for (const _ of l) box.came.push(new Date()); return push.apply(this, l); }; const stamp = (d) => { const [, day, mon, year, time] = d.toUTCString().split(' '); return `${day}-${mon}-${year} ${time} +0000`; };
   const imap = await listen(createServer((c) => {
     c.on('error', () => {}); c.write('* OK [CAPABILITY IMAP4rev1] ready\r\n'); let buffer = ''; let want = null;
     const answer = (line, literal) => {
@@ -14,7 +15,7 @@ export async function mailServer(user, password) {
       if (/^UID SEARCH/i.test(cmd)) { const from = /UID (\d+):\*/i.exec(cmd.slice(10)); const word = /TEXT "?([^")]+)"?/i.exec(cmd); const l = box.mails.map((m, i) => [i + 1, m]).filter(([u, m]) => (!from || u >= Number(from[1]) || u === box.mails.length) && (!word || m.includes(word[1]))); return ok(`* SEARCH${l.map(([u]) => ` ${u}`).join('')}`); }
       if (/^UID FETCH/i.test(cmd)) {
         for (const u of /FETCH (\S+)/i.exec(cmd)[1].split(',').map(Number)) { const m = box.mails[u - 1]; if (!m) continue; const b = Buffer.from(m); const h = (k) => new RegExp(`^${k}: (.*)$`, 'mi').exec(m)?.[1].trim(); const a = (v) => { const [name, host] = (/<?([^<>\s]+@[^<>\s]+)>?$/.exec(v)?.[1] || '@').split('@'); return `((NIL NIL "${name}" "${host}"))`; };
-          c.write(`* ${u} FETCH (UID ${u} `); if (/ENVELOPE/i.test(cmd)) c.write(`FLAGS () ENVELOPE ("${h('Date')}" "${h('Subject')}" ${a(h('From'))} NIL NIL ${a(h('To'))} NIL NIL NIL NIL)`); if (/BODY/i.test(cmd)) { c.write(`${/BODY\.PEEK\[\]<0/i.test(cmd) ? 'BODY[]<0>' : 'BODY[]'} {${b.length}}\r\n`); c.write(b); } c.write(')\r\n'); }
+          c.write(`* ${u} FETCH (UID ${u} `); if (/INTERNALDATE/i.test(cmd)) c.write(`INTERNALDATE "${stamp(box.came[u - 1] || new Date())}" `); if (/ENVELOPE/i.test(cmd)) c.write(`FLAGS () ENVELOPE ("${h('Date')}" "${h('Subject')}" ${a(h('From'))} NIL NIL ${a(h('To'))} NIL NIL NIL NIL)`); if (/BODY/i.test(cmd)) { c.write(`${/BODY\.PEEK\[\]<0/i.test(cmd) ? 'BODY[]<0>' : 'BODY[]'} {${b.length}}\r\n`); c.write(b); } c.write(')\r\n'); }
         return ok();
       }
       if (/^APPEND/i.test(cmd)) { box.kept.push(literal); return ok(); } return ok();

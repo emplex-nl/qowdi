@@ -17,6 +17,8 @@ async function webLine(onChunk) {
     const src = ctx.createBufferSource(); src.buffer = await ctx.decodeAudioData(audio.slice(0)); const meter = ctx.createAnalyser(); meter.fftSize = 512; src.connect(meter).connect(soft); const bins = new Float32Array(512); let open = 0; let on = true;
     const move = () => { if (!on) return; meter.getFloatTimeDomainData(bins); open = ease(open, loudness(bins)); level?.(open.toFixed(3)); requestAnimationFrame(move); };
     const done = new Promise((ok) => { src.onended = () => { on = false; ok(); }; }); src.start(); move(); return { done, stop() { on = false; try { src.stop(); } catch { /* already over */ } } };
+  }, stream(o) {
+    const on = new Set(); return makeTape({ ...o, clock: () => ctx.currentTime, put(sound, at) { const b = ctx.createBuffer(1, sound.length, LIVE_RATE); b.copyToChannel(sound, 0); const src = ctx.createBufferSource(); src.buffer = b; src.connect(soft); on.add(src); src.onended = () => on.delete(src); src.start(at); }, hush() { for (const src of on) try { src.stop(); } catch { /* already over */ } on.clear(); } });
   } };
 }
 const ease = (open, loud) => { const now = Math.min(1, loud * 6); return open + (now - open) * (now > open ? 0.6 : 0.25); };
@@ -28,8 +30,37 @@ async function phoneLine(onChunk, onLost) {
     const bytes = new Uint8Array(audio); let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); const v = new DataView(audio); const wave = bytes[0] === 82 && bytes[8] === 87; const rate = wave ? v.getUint32(24, true) : 0; const began = performance.now(); let on = true; let open = 0;
     const move = () => { if (!on) return; const at = 44 + Math.floor((performance.now() - began) / 1000 * rate) * 2; let e = 0; for (let i = 0; i < 512 && at + i * 2 + 1 < bytes.length; i++) e += (v.getInt16(at + i * 2, true) / 32768) ** 2; open = ease(open, Math.sqrt(e / 512)); level?.(open.toFixed(3)); requestAnimationFrame(move); }; if (wave) move();
     return { done: ask({ do: 'play', data: btoa(s) }).finally(() => { on = false; }), stop() { if (on) { on = false; ask({ do: 'hush' }); } } };
-  } };
+  }, stream: (o) => makeTape({ ...o, clock: () => performance.now() / 1000, put: (sound) => { const b = new Uint8Array(loud48(sound)); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); ask({ do: 'play', data: btoa(s) }).catch(() => {}); }, hush: () => ask({ do: 'hush' }) }) };
 }
+// A live model sends its voice in small pieces, faster than it is spoken. The tape plays them after each other and knows what you heard so far.
+export const LIVE_RATE = 24000; const PIECE = LIVE_RATE / 5;
+export function makeTape({ clock, put, hush, level = () => {}, moved = () => {}, idle = () => {} }) {
+  let parts = []; let end = 0; let open = 0; let beat; let loose = []; let wait;
+  const heard = (item, t = clock()) => parts.reduce((n, p) => n + (p.item === item ? Math.max(0, Math.min(t, p.to) - p.from) * 1000 : 0), 0);
+  const tick = () => {
+    const t = clock(); const p = parts.find((x) => t < x.to);
+    if (!p) { if (loose.length) return; clearInterval(beat); beat = 0; open = 0; level(0); idle(); return; }
+    if (t < p.from) return; const i = Math.floor((t - p.from) * LIVE_RATE); open = ease(open, loudness(p.sound.subarray(i, i + 512).length ? p.sound.subarray(i, i + 512) : [0])); level(open.toFixed(3)); moved(p.item, heard(p.item, t));
+  };
+  const flush = () => { clearTimeout(wait); wait = 0; if (!loose.length) return; const { item } = loose[0]; const sound = join(loose.map((l) => l.sound)); loose = []; const from = Math.max(clock() + 0.1, end); end = from + sound.length / LIVE_RATE; parts = parts.filter((p) => p.item === item || p.to > clock()); parts.push({ item, sound, from, to: end }); put(sound, from); beat ||= setInterval(tick, 33); };
+  return {
+    add(item, sound) { if (loose.length && loose[0].item !== item) flush(); loose.push({ item, sound }); if (loose.reduce((n, l) => n + l.sound.length, 0) >= PIECE) flush(); else wait ||= setTimeout(flush, 80); beat ||= setInterval(tick, 33); },
+    playing: (more = 0) => loose.length > 0 || clock() < end + more,
+    // Silent at once. Gives how much of each piece of talk you heard.
+    cut() { clearTimeout(wait); wait = 0; const t = clock(); const was = [...new Set([...parts.filter((p) => p.to > t), ...loose].map((p) => p.item))].map((item) => ({ item, ms: Math.round(heard(item, t)) })); if (was.length) hush(); parts = []; loose = []; end = 0; clearInterval(beat); beat = 0; open = 0; level(0); return was; },
+  };
+}
+const join = (chunks) => { const all = new Float32Array(chunks.reduce((n, c) => n + c.length, 0)); let at = 0; for (const c of chunks) { all.set(c, at); at += c.length; } return all; };
+// Another sample rate, piece by piece and without a click in between
+export function resample(from, to) {
+  const step = from / to; let rest = new Float32Array(0); let at = 0;
+  return (chunk) => { const x = join([rest, chunk]); const out = []; for (; at + Math.max(1, step) < x.length; at += step) { const i = Math.floor(at); if (step > 1) { const j = Math.max(i + 1, Math.floor(at + step)); let s = 0; for (let k = i; k < j; k++) s += x[k]; out.push(s / (j - i)); } else out.push(x[i] + (x[i + 1] - x[i]) * (at - i)); } const drop = Math.floor(at); rest = x.slice(drop); at -= drop; return Float32Array.from(out); };
+}
+export const pcm = (sound) => Int16Array.from(sound, (v) => Math.max(-1, Math.min(1, v)) * 32767);
+export const fromPcm = (text) => { const b = Uint8Array.from(atob(text), (c) => c.charCodeAt(0)); return Float32Array.from(new Int16Array(b.buffer, 0, b.length >> 1), (v) => v / 32768); };
+// The phone plays files at 48 kHz, so that is what it gets.
+function loud48(sound) { const n = sound.length * 2; const v = head(n, 48000); for (let i = 0; i < n; i++) { const k = i >> 1; v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, i % 2 ? (sound[k] + (sound[k + 1] ?? sound[k])) / 2 : sound[k])) * 32767, true); } return v.buffer; }
+function head(n, rate) { const v = new DataView(new ArrayBuffer(44 + n * 2)); const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }; str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true); return v; }
 // The tone you hear while it rings at the other side: one second on, three off
 export function ringing(line) {
   const rate = 16000; const tone = Float32Array.from({ length: rate }, (_, i) => Math.sin(i / rate * 2 * Math.PI * 425) * .07 * Math.min(1, i / 320, (rate - i) / 320)); let on = true; let now; let wait;
@@ -38,9 +69,7 @@ export function ringing(line) {
 }
 export const loudness = (chunk) => { let s = 0; for (const v of chunk) s += v * v; return Math.sqrt(s / chunk.length); };
 export function wav(chunks, rate) {
-  const total = chunks.reduce((n, c) => n + c.length, 0); const all = new Float32Array(total); let at = 0; for (const c of chunks) { all.set(c, at); at += c.length; }
-  const step = rate / 16000; const n = Math.floor(total / step); const v = new DataView(new ArrayBuffer(44 + n * 2)); const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+  const all = join(chunks); const step = rate / 16000; const n = Math.floor(all.length / step); const v = head(n, 16000);
   for (let i = 0; i < n; i++) { const a = Math.floor(i * step); const b = Math.max(a + 1, Math.floor((i + 1) * step)); let s = 0; for (let j = a; j < b; j++) s += all[j] || 0; v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s / (b - a))) * 32767, true); }
   return new Blob([v], { type: 'audio/wav' });
 }

@@ -1,49 +1,70 @@
-import { Segmented } from '@lobehub/ui';
-import { FolderGit2, GitBranch, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { Ellipsis, GitBranch, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { attempt, go, post, useLoad, useStore } from './lib.js';
 import { closeFolder, openFolder, useDevice } from './device.js';
-import { Btn, Choose, Icon, Text } from './ui.jsx';
+import { Btn, Choose, Icon, IconButton, Sheet, Text } from './ui.jsx';
 import { Chat, TRUST } from './Chat.jsx';
-import { isPartner, Logo, nameOf, PROVIDERS, usual } from './providers.jsx';
+import { ModelButton, modelOf, usualModel } from './Models.jsx';
+import { isCloud, isPartner, Logo, nameOf, PROVIDERS, usual } from './providers.jsx';
 
-const Pick = ({ icon: I, ...p }) => <div className="pick"><I size={15} aria-hidden="true" /><Choose variant="borderless" {...p} /></div>;
+const Pick = ({ icon: I, className = '', ...p }) => <div className={`pick ${className}`}>{I && <I size={15} aria-hidden="true" />}<Choose variant="borderless" {...p} /></div>;
 
-// Who does the work: every provider with its logo. One that is not installed stays in sight, and says what it needs when you choose it.
-const Providers = ({ value, onChange, has }) => <fieldset className="tiles"><legend className="sr">Provider</legend>{Object.keys(PROVIDERS).map((k) => <label key={k} className={has(k) ? 'tile' : 'tile off'}><input type="radio" name="provider" className="sr" checked={k === value} onChange={() => onChange(k)} /><Logo of={k} size={22} /><span>{nameOf(k)}{!has(k) && <span className="sr">, {k === 'openrouter' ? 'no key' : 'not installed'}</span>}</span></label>)}</fieldset>;
+// Who does the work: three providers with their logo, the chosen one always among them, and the others behind More.
+// One that is not installed can be chosen too, and then says what it needs.
+function Providers({ value, onChange, has }) {
+  const [all, setAll] = useState(false); const ids = Object.keys(PROVIDERS); const row = [...ids.filter(has), ...ids.filter((k) => !has(k))].slice(0, 3); if (!row.includes(value)) row[2] = value;
+  const needs = (k) => has(k) ? '' : isCloud(k) ? 'Needs a key' : 'Not installed';
+  return <><fieldset className="tiles"><legend className="sr">Provider</legend>{row.map((k) => <label key={k} className={has(k) ? 'tile' : 'tile off'}><input type="radio" name="provider" className="sr" checked={k === value} onChange={() => onChange(k)} /><Logo of={k} size={22} /><span>{nameOf(k)}{!has(k) && <span className="sr">, {needs(k)}</span>}</span></label>)}
+    <button type="button" className="tile" aria-haspopup="dialog" onClick={() => setAll(true)}><Ellipsis size={22} aria-hidden="true" /><span>More</span></button></fieldset>
+    {all && <Sheet title="Other providers" onClose={() => setAll(false)} width={420}><ul className="list flat">{ids.filter((k) => !row.includes(k)).map((k) => <li key={k}><button type="button" className="item" onClick={() => { onChange(k); setAll(false); }}><Logo of={k} size={22} /><span className="tx"><span className="t">{nameOf(k)}</span></span>{!has(k) && <span className="muted small">{needs(k)}</span>}</button></li>)}</ul></Sheet>}</>;
+}
+// Asks one thing in a popup: a name for the new project, or which repository.
+function AskText({ title, label, value, yes, onSave, onClose, ...p }) {
+  const [v, setV] = useState(value); const field = useRef(); useEffect(() => { const t = setTimeout(() => { field.current?.focus(); field.current?.select?.(); }, 60); return () => clearTimeout(t); }, []);
+  return <Sheet title={title} onClose={onClose} width={420}><form className="stack" onSubmit={(e) => { e.preventDefault(); attempt(async () => onSave(v.trim())); }}><Text ref={field} aria-label={label} value={v} onChange={(e) => setV(e.target.value)} autoComplete="off" {...p} /><div className="ends"><Btn type="button" onClick={onClose}>Cancel</Btn><Btn main disabled={!v.trim()}>{yes}</Btn></div></form></Sheet>;
+}
+// "Build me a timer for pour-over coffee. It should…" becomes "Timer for pour-over coffee"
+const nameFrom = (text) => { const l = text.trim().split(/\n|[.!?](?:\s|$)/)[0].replace(/^(?:(?:please|can you|could you|i want(?: you to)?|build|make|create|write|me|us|a|an|the)\s+)+/i, '').trim(); const cut = l.length > 40 ? l.slice(0, 41).replace(/\s+\S*$/, '').slice(0, 40) : l; return cut ? cut[0].toUpperCase() + cut.slice(1) : 'New project'; };
 const Out = ({ href, children }) => <a href={href} {...(href.startsWith('http') && { target: '_blank', rel: 'noreferrer' })}>{children}</a>;
 
 export function Code({ id }) {
   const { status } = useStore((s) => s.me); const device = useDevice(); const online = useLoad(id ? null : 'code/computers', ['computers']); const computers = online.data || [];
   const [picked, setPicked] = useState(''); const [want, setWant] = useState(''); const [cwd, setCwd] = useState(localStorage.project || ''); const [trust, setTrust] = useState('ask');
-  const [repo, setRepo] = useState(localStorage.repo || ''); const [typed, setTyped] = useState(''); const [base, setBase] = useState(''); const [name, setName] = useState('');
+  const [repo, setRepo] = useState(localStorage.repo || ''); const [typed, setTyped] = useState(localStorage.otherRepo || ''); const [ask, setAsk] = useState(null); const [base, setBase] = useState(''); const [model, setModel] = useState({});
   // The app on a computer opens the folders of that computer. Everywhere else you choose from the folders that are open on your computers now.
   const here = device && (device.partners || computers.find((c) => c.id === device.id)?.partners);
   const spots = device ? (device.folders || []).map((path) => ({ id: device.id, path, name: path.split('/').at(-1), partners: here })) : computers.flatMap((c) => c.folders.map(({ path }) => ({ id: c.id, path, on: c.name, name: path.split('/').at(-1), partners: c.partners || [] })));
-  const ready = { local: !!status.state.installed.chat, openrouter: status.hasKey }; const runs = (k, partners) => isPartner(k) ? !partners || partners.includes(k) : ready[k];
+  const ready = { local: !!status.state.installed.chat, openrouter: status.hasKey, venice: status.hasVenice }; const runs = (k, partners) => isPartner(k) ? !partners || partners.includes(k) : ready[k];
   const can = (k) => ({ cloud: runs(k, (status.partners || []).filter((p) => !p.on).map((p) => p.kind)), local: device ? runs(k, here) : spots.some((s) => runs(k, s.partners)) }); const has = (k) => { const c = can(k); return c.cloud || c.local; };
-  const first = [localStorage.provider, usual(status)].filter((k) => PROVIDERS[k]); const provider = picked || (online.data || online.error ? [...first, ...Object.keys(PROVIDERS)].find(has) : '') || first[0];
+  const first = [localStorage.provider, status.advanced && status.uses?.code?.engine, usual(status)].filter((k) => PROVIDERS[k]); const provider = picked || (online.data || online.error ? [...first, ...Object.keys(PROVIDERS)].find(has) : '') || first[0];
   const at = can(provider); const liked = localStorage.place === 'cloud' ? 'cloud' : 'local'; const place = want || (at[liked] ? liked : at.cloud ? 'cloud' : at.local ? 'local' : liked); const cloud = place === 'cloud'; const ok = at[place];
   const folders = spots.filter((s) => runs(provider, s.partners)); const keyOf = (s) => `${s.id} ${s.path}`; const folder = folders.find((s) => keyOf(s) === cwd) || folders.find((s) => s.path === cwd) || folders[0]; const many = new Set(folders.map((s) => s.id)).size > 1;
-  const hub = useLoad(!id && cloud && status.github ? 'github' : null, ['status']); const repos = hub.data?.repos || []; const other = repo === 'other'; const fresh = cloud ? !other && !repos.some((r) => r.name === repo) : false; const chosen = fresh ? '' : other ? typed.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, '') : repo;
+  const hub = useLoad(!id && cloud && status.github ? 'github' : null, ['status']); const repos = hub.data?.repos || []; const listed = repos.some((r) => r.name === repo); const other = !!repo && !listed && repo === typed;
+  const chosen = listed || other || (repo && status.github && !hub.data && !hub.error) ? repo : ''; const fresh = cloud && !chosen;
   const main = repos.find((r) => r.name === chosen)?.base; const branches = useLoad(!id && cloud && chosen && !other ? `github/branches?repo=${encodeURIComponent(chosen)}` : null);
   const keep = (v) => { setCwd(v); localStorage.project = v; }; const pick = async () => { const path = await openFolder(); if (path) keep(`${device.id} ${path}`); return path && { id: device.id, path }; };
   // One line about what is missing, and where to get it
-  const who = nameOf(provider); const lack = ok ? null : provider === 'openrouter' && !ready.openrouter ? ['OpenRouter needs a key.', 'Add key', '/settings/models'] : provider === 'local' && !ready.local ? ['There is no local model on your server yet.', 'Settings', '/settings/models']
+  const who = nameOf(provider); const lack = ok ? null : isCloud(provider) && !ready[provider] ? [`${who} needs a key.`, 'Add key', '/settings/models'] : provider === 'local' && !ready.local ? ['There is no local model on your server yet.', 'Settings', '/settings/models']
     : cloud ? [`${who} is not installed on your server.`, 'How to install', PROVIDERS[provider][2]] : device ? [`${who} is not installed on this Mac.`, 'How to install', PROVIDERS[provider][2]] : spots.length ? [`${who} is not installed on ${[...new Set(spots.map((s) => s.on))].join(' or ')}.`, 'How to install', PROVIDERS[provider][2]] : ['Open a folder in Qowdi on your computer first.', 'Get the app', '/apps'];
-  const start = async () => {
+  const mine = model.of === provider ? { model: model.model, effort: model.effort } : {};
+  const start = async (m) => {
     if (lack) throw new Error(lack[0]); localStorage.provider = provider;
-    if (cloud) { if (!fresh && !/^[\w.-]+\/[\w.-]+$/.test(chosen)) throw new Error('Name the repository first, as owner/name.'); localStorage.repo = other ? 'other' : chosen; return post('threads', { kind: 'code', provider, cloud: true, title: fresh ? name.trim() : '', repo: chosen, base: base || main || '' }); }
-    const on = folder || await pick(); if (!on) throw new DOMException('', 'AbortError'); return post('threads', { kind: 'code', provider, deviceId: on.id, cwd: on.path, trust });
+    if (cloud) { const title = fresh ? await new Promise((done, stop) => setAsk({ name: nameFrom(m?.content || ''), done, stop: () => stop(new DOMException('', 'AbortError')) })) : ''; localStorage.repo = chosen; return post('threads', { kind: 'code', provider, ...mine, cloud: true, title, repo: chosen, base: base || main || '' }); }
+    const on = folder || await pick(); if (!on) throw new DOMException('', 'AbortError'); return post('threads', { kind: 'code', provider, ...mine, deviceId: on.id, cwd: on.path, trust });
   };
-  return <Chat code id={id} start={start} ideas={[]} provider={provider}
+  const short = (n) => hub.data?.login && n.startsWith(`${hub.data.login}/`) ? n.slice(hub.data.login.length + 1) : n; // your own repositories go by their own name
+  const choose = (v) => { if (v === 'connect') return go('/settings/github'); if (v === 'other') return setAsk({ repo: true }); setRepo(v === 'new' ? '' : v); setBase(''); };
+  const shut = () => { ask.stop?.(); setAsk(null); };
+  return <><Chat code id={id} start={start} ideas={[]} provider={provider}
+    first={<><IconButton icon={cloud ? 'cloud' : 'laptop'} label={cloud ? 'Runs on your server. Switch to a computer' : `Runs on ${device ? 'this Mac' : 'your computer'}. Switch to the server`} onClick={() => { const v = cloud ? 'local' : 'cloud'; setWant(v); localStorage.place = v; }} />
+      {cloud ? <Pick className="what" label="Project" showSearch={repos.length > 8} value={chosen || 'new'} onChange={choose} options={[['new', 'New project'], ...repos.map((r) => [r.name, short(r.name)]), ...(chosen && !listed ? [[chosen, chosen]] : []), ['other', 'Other repository…'], !status.github && ['connect', 'Connect GitHub…']].filter(Boolean)} />
+        : folder ? <Pick className="what" label="Folder" value={keyOf(folder)} onChange={(v) => { if (v === 'open') return attempt(pick); if (v === 'close') return attempt(() => closeFolder(folder.path)); keep(v); }} options={[...folders.map((s) => [keyOf(s), many ? `${s.name} · ${s.on}` : s.name]), ...(device ? [['open', 'Open folder…'], ['close', `Close ${folder.name}`]] : [])]} />
+          : device && <Btn type="button" size="small" variant="text" icon={<Icon name="folder" size={15} />} onClick={() => attempt(pick)}>Open folder…</Btn>}</>}
     under={<div className="under"><Providers value={provider} has={has} onChange={(k) => { setPicked(k); setWant(''); localStorage.provider = k; }} />
-      <Segmented aria-label="Where it runs" value={place} onChange={(v) => { setWant(v); localStorage.place = v; }} options={[{ value: 'local', label: <span className="where"><Icon name="laptop" size={14} />Local</span> }, { value: 'cloud', label: <span className="where"><Icon name="server" size={14} />Server</span> }]} />
       {lack ? <p className="muted small lack" role="status">{lack[0]} <Out href={lack[2]}>{lack[1]}</Out></p>
-        : cloud ? <><Pick icon={FolderGit2} label="Project" showSearch={repos.length > 8} value={other ? 'other' : chosen || 'new'} onChange={(v) => { if (v === 'connect') return go('/settings/github'); setRepo(v); setBase(''); }} options={[['new', 'New project'], ...repos.map((r) => [r.name, r.name]), ['other', 'Other repository…'], !status.github && ['connect', 'Connect GitHub…']].filter(Boolean)} />
-          {!other && chosen && <Pick icon={GitBranch} label="Branch" showSearch value={base || main} onChange={setBase} options={(Array.isArray(branches.data) ? branches.data : main ? [main] : []).map((b) => [b.name || b, b.name || b])} />}
-          {fresh && <Text className="newname" aria-label="Project name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" maxLength={80} autoComplete="off" />}
-          {other && <Text className="newname" aria-label="Repository" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="owner/repository" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />}</>
-        : <>{folder ? <Pick icon={FolderGit2} label="Folder" value={keyOf(folder)} onChange={(v) => { if (v === 'open') return attempt(pick); if (v === 'close') return attempt(() => closeFolder(folder.path)); keep(v); }} options={[...folders.map((s) => [keyOf(s), many ? `${s.name} · ${s.on}` : s.name]), ...(device ? [['open', 'Open folder…'], ['close', `Close ${folder.name}`]] : [])]} /> : <Btn type="button" size="small" icon={<Icon name="folder" size={15} />} onClick={() => attempt(pick)}>Open folder…</Btn>}
-          <Pick icon={ShieldCheck} label="Permissions" value={trust} onChange={setTrust} options={TRUST} /></>}</div>} />;
+        : cloud ? listed && <Pick icon={GitBranch} label="Branch" showSearch value={base || main} onChange={setBase} options={(Array.isArray(branches.data) ? branches.data : main ? [main] : []).map((b) => [b.name || b, b.name || b])} />
+        : <Pick icon={ShieldCheck} label="Permissions" value={trust} onChange={setTrust} options={TRUST} />}
+      {!lack && <ModelButton engine={isPartner(provider) && !cloud && folder ? `${provider}@${folder.id}` : provider} value={mine} name={(mine.model && (model.name || mine.model)) || usualModel(status, provider)} onSave={(u) => setModel({ of: provider, ...u, name: provider === 'local' ? modelOf(status, { engine: 'local', model: u.model }) : u.name })} />}</div>} />
+    {ask && (ask.repo ? <AskText title="Other repository" label="Repository" value={typed} yes="Choose" placeholder="owner/repository" autoCapitalize="none" autoCorrect="off" spellCheck={false} onClose={shut} onSave={(v) => { const r = v.replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, ''); if (!/^[\w.-]+\/[\w.-]+$/.test(r)) throw new Error('Write the repository as owner/name.'); setTyped(r); localStorage.otherRepo = r; setRepo(r); setBase(''); setAsk(null); }} />
+      : <AskText title="Name your project" label="Project name" value={ask.name} yes="Start" maxLength={80} onClose={shut} onSave={(v) => { ask.done(v); setAsk(null); }} />)}</>;
 }

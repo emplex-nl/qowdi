@@ -1,8 +1,10 @@
 // The OpenAI-compatible API under /v1. Any tool that lets you change the base address can use it.
 // Every request passes through `answer`: it finds the endpoint, checks the limits of the key, speaks OpenAI's error language and writes one line in the log.
+import { isCloud } from './services.js';
 import { config } from './config.js';
 import { all, get, insert, now, run } from './db.js';
 import { modelName } from './provider.js';
+import { able, resolve } from './uses.js';
 import { bad, oid, problem } from './v1/common.js';
 import { chat } from './v1/chat.js';
 import { batchesRunThrough, files, resumeBatches, sweepFiles } from './v1/files.js';
@@ -11,7 +13,8 @@ import { failLost, responses } from './v1/responses.js';
 import { resumeStores, sweepStores, vector } from './v1/vectors.js';
 
 const KINDS = ['chat', 'embedding', 'image', 'speech', 'transcribe'];
-const models = () => KINDS.filter((k) => config.engine === 'openrouter' || config.local[k]).map((kind) => ({ id: modelName(kind), object: 'model', created: 0, owned_by: config.engine === 'local' ? 'this-computer' : 'openrouter', kind }));
+const engineOf = (kind) => kind === 'embedding' ? config.engine : resolve(kind).engine;
+const models = () => KINDS.filter((k) => isCloud(engineOf(k)) || (k === 'embedding' ? config.local[k] : able(k))).map((kind) => ({ id: modelName(kind), object: 'model', created: 0, owned_by: engineOf(kind) === 'local' ? 'this-computer' : engineOf(kind), kind }));
 const routes = {
   'GET /v1/models': (c) => c.send(200, { object: 'list', data: models() }),
   'GET /v1/models/(.+)': (c) => { let id = c.params[0]; try { id = decodeURIComponent(id); } catch { /* as it is */ } const m = models().find((x) => x.id === id); if (!m) bad(`The model '${id.slice(0, 100)}' does not exist.`, 'model', 'model_not_found', 404); c.send(200, m); },

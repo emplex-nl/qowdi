@@ -20,7 +20,7 @@ const helpText = `Qowdi, your own AI on your own computer
   qowdi "a question"         start with this message
   qowdi chat [question]      chat (--agent Robin for one of your agents)
   qowdi code [task]          the coding agent in this folder (--trust ask|edits|full)
-                             --with claude|codex|opencode|openrouter|local chooses who
+                             --with claude|codex|opencode|openrouter|venice|local chooses who
   qowdi code --cloud [owner/repo] [task]
                              in a sandbox on your server, ends in a pull request (--base main)
   qowdi -c                   go on with the last conversation
@@ -28,12 +28,12 @@ const helpText = `Qowdi, your own AI on your own computer
   qowdi -p "a question"      answer once and stop, for scripts
 
   qowdi settings [page]      models, mcp, skills, memory, github, devices, account, log,
-                             agents, watching, automations, projects, files, keys, usage
+                             agents, tasks, automations, projects, files, keys, usage
   qowdi sessions             every coding session, from any device
   qowdi remote [folder]      let your other devices code in this folder, without a chat here
   qowdi open [id]            start the app of a session and open it
   qowdi pr [id]              open or update the pull request of a session
-  qowdi engine [server|openrouter|claude|codex|opencode] [model]
+  qowdi engine [server|openrouter|venice|claude|codex|opencode] [model]
                              who answers, here and in the app, and with which model
   qowdi login [address]      sign in to a server
   qowdi logout
@@ -238,7 +238,7 @@ func parse(args []string) (options, error) {
 					o.with = "local"
 				}
 				if providerName(o.with) == "" {
-					err = errors.New("Use --with claude, codex, opencode, openrouter or local.")
+					err = errors.New("Use --with claude, codex, opencode, openrouter, venice or local.")
 				}
 			}
 		case "--base":
@@ -388,9 +388,9 @@ func engine(args []string) error {
 		return nil
 	}
 	k := args[0]
-	b := map[string]J{"server": {"engine": "local", "partner": ""}, "openrouter": {"engine": "openrouter", "partner": ""}, "claude": {"partner": "claude"}, "codex": {"partner": "codex"}, "opencode": {"partner": "opencode"}}[strings.Replace(k, "local", "server", 1)]
+	b := map[string]J{"server": {"engine": "local", "partner": ""}, "openrouter": {"engine": "openrouter", "partner": ""}, "venice": {"engine": "venice", "partner": ""}, "claude": {"partner": "claude"}, "codex": {"partner": "codex"}, "opencode": {"partner": "opencode"}}[strings.Replace(k, "local", "server", 1)]
 	if b == nil || len(args) > 2 {
-		return errors.New("Use: qowdi engine server, openrouter, claude, codex or opencode")
+		return errors.New("Use: qowdi engine server, openrouter, venice, claude, codex or opencode")
 	}
 	if len(args) == 2 {
 		switch b.S("engine") {
@@ -398,6 +398,8 @@ func engine(args []string) error {
 			return errors.New("The models on your server are installed with: qowdi setup")
 		case "openrouter":
 			b["openrouter"] = J{"chat": args[1]}
+		case "venice":
+			b["venice"] = J{"chat": args[1]}
 		default:
 			b["partnerModel"] = args[1]
 		}
@@ -453,7 +455,7 @@ func run(args []string) error {
 		return sessions()
 	case "settings":
 		return settings(arg)
-	case "mcp", "skills", "memory", "github", "devices", "account", "log", "agents", "watching", "automations", "projects", "files", "keys", "usage", "models":
+	case "mcp", "skills", "memory", "github", "devices", "account", "log", "agents", "tasks", "watching", "automations", "projects", "files", "keys", "usage", "models":
 		if len(o.words) == 1 {
 			return settings(cmd)
 		}

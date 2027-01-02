@@ -5,22 +5,16 @@ import { config, dir } from './config.js';
 import { get, update } from './db.js';
 import { computers, hands, there } from './devices.js';
 import { PARTNERS, partnersHere } from './partner.js';
+import { isOwn, kindOf, placeOf, resolve } from './uses.js';
 
 const open = new Map(); // threadId -> the program that answers there, kept between questions
 const REST = 10 * 60_000;
-const kindOf = (engine) => engine.split('@')[0]; const placeOf = (engine) => engine.split('@')[1] || '';
 export const partnerName = (engine) => PARTNERS[kindOf(engine)];
 // Which ones can answer: on the server, or on a computer of this user that is online
 export function partners(userId) { return [...partnersHere().map((kind) => ({ kind, on: '' })), ...computers(userId).flatMap((c) => c.partners.map((kind) => ({ kind, on: c.id, name: c.name })))]; }
 // Who answers the next message: what was chosen for the session, otherwise what Settings say. '' is a model of Qowdi itself, which agents and everything that runs by itself always use.
-// In a session the work happens where the project is; a chat uses the computer from Settings.
-export function answers(t) {
-  if (!['chat', 'code'].includes(t.kind) || t.origin === 'automation' || t.automation || !get('SELECT 1 FROM agents WHERE id=? AND plain=1', t.agent_id)) return '';
-  if (t.kind === 'code' && t.provider) return PARTNERS[t.provider] ? t.provider : ''; if (!config.partner) return '';
-  return t.kind === 'code' ? kindOf(config.partner) : config.partner;
-}
-// And where a model of Qowdi itself runs: on this computer or at OpenRouter
-export const runsOn = (t) => ['local', 'openrouter'].includes(t.provider) ? t.provider : config.engine;
+export const useOf = (t) => resolve(t.kind === 'code' ? 'code' : 'chat', { thread: t, agent: get('SELECT plain,models FROM agents WHERE id=?', t.agent_id) });
+export const answers = (t) => { const { engine } = useOf(t); return isOwn(engine) ? '' : engine; };
 const gone = (code, kind, where) => code === 66 ? `${PARTNERS[kind]} is not installed on ${where}.` : code === 67 ? `${PARTNERS[kind]} needs Node.js 22 or newer on ${where}.` : code === 68 ? `${PARTNERS[kind]} could not be set up on ${where}. Check its internet connection and try again.` : code === 69 ? `${PARTNERS[kind]} on ${where} is too old. Update it there and try again.` : `${PARTNERS[kind]} stopped on ${where}.`;
 
 async function connect(thread, cwd, where, look) {
@@ -59,13 +53,12 @@ async function choose(s, what, value) {
   const o = value && optionOf(s, what); if (!o || o.now === value) return !!o; if (!o.all.some((x) => x.id === value)) return false;
   const r = await s.call('session/set_config_option', { sessionId: s.id, configId: o.id, value }, 30_000); if (r?.configOptions) s.options = r.configOptions; return true;
 }
-const chosen = (kind) => config.partnerModels[kind] || {};
 const seen = new Map();
-// What can be chosen for the one that answers now: starts it for a moment and asks
-export function partnerModels(userId) {
-  const engine = config.partner; const kind = kindOf(engine); const device = placeOf(engine); const want = chosen(kind); const key = `${userId} ${engine} ${want.model || ''}`; const had = seen.get(key); if (had && Date.now() - had.at < REST) return had.work;
+// What can be chosen for one of them, on the server or on another computer: starts it for a moment and asks. The thinking it offers depends on the model.
+export function partnerModels(userId, engine = config.partner, model) {
+  const kind = kindOf(engine); const device = placeOf(engine); const usual = config.partnerModels[kind] || {}; const want = model === undefined ? usual : { model, effort: '' }; const key = `${userId} ${engine} ${want.model || ''} ${want.effort || ''}`; const had = seen.get(key); if (had && Date.now() - had.at < REST) return had.work;
   const work = (async () => {
-    const where = device ? config.partnerOn || 'that computer' : 'your server'; if (!partners(userId).some((p) => p.kind === kind && p.on === device)) throw new Error(away(kind, device, where));
+    const where = device ? computers(userId).find((c) => c.id === device)?.name || (engine === config.partner && config.partnerOn) || 'Your other computer' : 'your server'; if (!partners(userId).some((p) => p.kind === kind && p.on === device)) throw new Error(away(kind, device, where));
     let s; try { s = await connect({ id: `look ${key}`, user_id: userId, engine, session: '' }, dir('work', 'models'), where, true); await choose(s, 'model', want.model); const m = optionOf(s, 'model'); const e = optionOf(s, 'thought_level'); return { model: m?.now || '', models: m?.all || [], effort: e?.all.some((x) => x.id === want.effort) ? want.effort : e?.now || '', efforts: e?.all || [] }; }
     catch (x) { throw x.code === -32000 ? new Error(signIn({ kind, where })) : x; } finally { s?.close(); }
   })(); seen.set(key, { at: Date.now(), work }); work.catch(() => seen.delete(key)); return work;
@@ -81,7 +74,7 @@ export function forget(threadId) { closeCoder(threadId); update('threads', threa
 
 // One question. `before` is the chat so far as text, for when it does not know it yet.
 export async function askPartner({ thread, cwd, host, content, before, trust, signal, message, allow }) {
-  const device = placeOf(thread.engine); const where = device ? config.partnerOn || 'that computer' : thread.place === 'device' ? thread.device || 'that computer' : host;
+  const device = placeOf(thread.engine); const use = useOf(thread); const where = device ? use.on || computers(thread.user_id).find((c) => c.id === device)?.name || 'Your other computer' : thread.place === 'device' ? thread.device || 'that computer' : host;
   let s = open.get(thread.id); if (s && (s.engine !== thread.engine || (!device && s.cwd !== cwd))) { s.close(); s = null; }
   try {
     if (!s && !partners(thread.user_id).some((p) => p.kind === kindOf(thread.engine) && p.on === (device || (thread.place === 'device' ? thread.device_id : '')))) throw new Error(away(kindOf(thread.engine), device, where, !!thread.provider));
@@ -91,8 +84,8 @@ export async function askPartner({ thread, cwd, host, content, before, trust, si
     if (s.kind === 'opencode') { if (!await choose(s, 'mode', 'build')) throw shy; }
     else if (s.modes?.availableModes?.some((m) => m.id === mode) && s.mode !== mode) { await s.call('session/set_mode', { sessionId: s.id, modeId: mode }, 30_000); s.mode = mode; }
     else if (!s.mode && s.modes?.currentModeId !== mode) throw shy;
-    const want = chosen(s.kind); if (want.model && !await choose(s, 'model', want.model)) throw new Error(`${PARTNERS[s.kind]} on ${where} does not have the model ${want.model}. Choose another one in Settings, Models.`); await choose(s, 'thought_level', want.effort);
-    const told = show({ s, message, allow }); s.on = told;
+    const want = use; if (want.model && !await choose(s, 'model', want.model)) throw new Error(`${PARTNERS[s.kind]} on ${where} does not have the model ${want.model}. Choose another one in Settings, Models.`); await choose(s, 'thought_level', want.effort);
+    const m = optionOf(s, 'model'); message.data.partner = { kind: s.kind, model: m?.all.find((x) => x.id === m.now)?.name || '' }; const told = show({ s, message, allow }); s.on = told;
     const prompt = content.flatMap((p) => p.type === 'text' ? [{ type: 'text', text: p.text }] : s.images && /^data:([\w/+.-]+);base64,(.+)$/s.test(p.image_url?.url) ? [{ type: 'image', mimeType: RegExp.$1, data: RegExp.$2 }] : []);
     if (s.fresh && before) prompt.unshift({ type: 'text', text: `This chat started before you joined. What was said so far:\n<chat>\n${before}\n</chat>\nAnswer the message that follows.` }); s.fresh = false;
     const cancel = () => { s.stopping = true; s.tell('session/cancel', { sessionId: s.id }); setTimeout(() => { if (s.stopping) s.close(); }, 5000).unref(); }; signal.addEventListener('abort', cancel, { once: true }); if (signal.aborted) cancel();
@@ -114,20 +107,22 @@ function show({ s, message, allow }) {
   const inside = (p) => { const r = relative(s.cwd, p); return !!r && !r.startsWith('..') && !isAbsolute(r); }; const near = (p) => isAbsolute(p) && inside(p) ? relative(s.cwd, p) : p;
   function call(u) {
     let c = calls.get(u.toolCallId); const raw = u.rawInput && typeof u.rawInput === 'object' ? u.rawInput : null;
-    if (!c) { c = { id: u.toolCallId, name: '', args: {}, title: '', status: 'running', out: '', at: [] }; calls.set(u.toolCallId, c); if (!steps.length) steps.push({ text: '', thought: '', calls: [] }); steps.at(-1).calls.push(c.view = { id: c.id, name: 'tool', args: {}, title: 'Working', status: 'running' }); }
+    if (!c) { c = { id: u.toolCallId, name: '', args: {}, title: '', status: 'running', out: '', at: [], from: Date.now() }; calls.set(u.toolCallId, c); if (!steps.length) steps.push({ text: '', thought: '', calls: [] }); steps.at(-1).calls.push(c.view = { id: c.id, name: 'tool', args: {}, title: 'Working', status: 'running' }); }
     const v = c.view; if (u.kind) c.kind = u.kind; if (u.title) c.title = bare(u.title).replace(/^`|`$/g, ''); if (raw) c.raw = raw; if (u.locations?.length) c.at = u.locations.map((l) => l.path);
     const diffs = (u.content || []).filter((x) => x.type === 'diff'); if (diffs.length) { c.at = diffs.map((d) => d.path); v.diff = { path: near(diffs[0].path), before: String(diffs[0].oldText || '').slice(0, 60_000), after: String(diffs[0].newText || '').slice(0, 60_000) }; }
     const text = (u.content || []).filter((x) => x.type === 'content' && x.content?.type === 'text').map((x) => x.content.text).join('\n'); if (text) c.out = bare(text); else if (typeof u.rawOutput === 'string' && u.rawOutput) c.out = bare(u.rawOutput);
     const more = u._meta?.terminal_output_delta?.data ?? u._meta?.terminal_output?.data; if (typeof more === 'string') c.out = (c.out + more).slice(-24_000); const code = u._meta?.terminal_exit?.exit_code; if (Number.isInteger(code)) c.code = code;
     v.name = NAME[c.kind] || 'tool'; const line = c.raw?.command ?? c.raw?.cmd; if (v.name === 'run_command') v.args = { command: Array.isArray(line) ? line.length === 3 && /^-l?c$/.test(line[1]) ? line[2] : line.join(' ') : String(line || c.title) };
     v.title = c.at.length && ['edit_file', 'read_file'].includes(v.name) ? `${v.name === 'read_file' ? 'Read' : c.kind === 'delete' ? 'Delete' : 'Edit'} ${c.at.map(near).join(', ')}`.slice(0, 200) : (c.title || 'Working').slice(0, 200);
-    if (u.status && v.status !== 'declined') v.status = { completed: 'done', failed: 'failed' }[u.status] || (v.status === 'waiting' ? 'waiting' : 'running');
+    if (u.status && v.status !== 'declined') v.status = { completed: 'done', failed: 'failed' }[u.status] || (v.status === 'waiting' ? 'waiting' : 'running'); if (['done', 'failed'].includes(v.status)) v.ms ??= Math.max(0, Date.now() - c.from - (v.waited || 0));
     if (c.out || c.code !== undefined) v.result = `${v.name === 'run_command' && !/^Exit code \d/.test(c.out) ? `Exit code ${c.code ?? (v.status === 'failed' ? 1 : 0)}\n` : ''}${c.out}`.slice(0, 24_000);
     return c;
   }
   return {
     update(u) {
       if (u.sessionUpdate === 'agent_message_chunk' || u.sessionUpdate === 'agent_thought_chunk') { const t = u.content?.text; if (!t) return; const kind = u.sessionUpdate === 'agent_message_chunk' ? 'text' : 'thought'; const n = steps.length; const now = step(u.messageId); if (steps.length !== n) save(); now[kind] += t; message.delta(steps.length - 1, kind, t); return; }
+      // How full it is, as it says itself
+      if (u.sessionUpdate === 'usage_update') { if (u.used >= 0 && u.size > 0) { message.data.context = { used: u.used, size: u.size, ...(u.cost?.currency === 'USD' && { cost: u.cost.amount }) }; later(); } return; }
       if (u.sessionUpdate !== 'tool_call' && u.sessionUpdate !== 'tool_call_update') return;
       if (hidden.has(u.toolCallId)) return; if (s.kind === 'codex' && u.kind === 'think') return void hidden.add(u.toolCallId);
       const was = calls.get(u.toolCallId)?.view.status; if (call(u).view.status === was) later(); else save();

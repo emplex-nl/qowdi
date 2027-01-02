@@ -155,7 +155,9 @@ export async function packed(t) {
 }
 export async function repos() {
   if (!secret('GITHUB_TOKEN')) return { connected: false, login: '', repos: [] };
-  const [me, list] = await Promise.all([github('/user'), github('/user/repos?sort=pushed&per_page=100')]);
-  return { connected: true, login: me.login, repos: list.map((r) => ({ name: r.full_name, base: r.default_branch, private: r.private })) };
+  const me = await github('/user'); const list = [];
+  // Everything the token may see: your own, shared with you, and of your organisations
+  for (let page = 1; page <= 30; page++) { const l = await github(`/user/repos?sort=pushed&per_page=100&page=${page}`); list.push(...l); if (l.length < 100) break; }
+  return { connected: true, login: me.login, repos: list.map((r) => ({ name: r.full_name, base: r.default_branch, private: r.private, about: r.description || '', pushed: Date.parse(r.pushed_at) || 0, url: r.html_url, archived: !!r.archived, write: r.permissions?.push !== false })) };
 }
 export async function branches(repo) { return (await github(`/repos/${cleanTask({ repo }).repo}/branches?per_page=100`)).map((b) => b.name); }

@@ -4,6 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <title>Qowdi: your own AI, at home</title>
     <meta name="description" content="Chat, agents, code, calls and an API on a computer you own. Free and open source." />
     <link rel="canonical" href="https://qowdi.emplex.nl/" />
@@ -11,13 +13,24 @@
     <meta property="og:url" content="https://qowdi.emplex.nl/" />
     <meta property="og:title" content="Qowdi: your own AI, at home" />
     <meta property="og:description" content="Chat, agents, code, calls and an API on a computer you own. Free and open source." />
+    <meta property="og:site_name" content="Qowdi" />
     <meta property="og:image" content="https://qowdi.emplex.nl/site/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Qowdi: your own AI, at home" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/icon.svg?v=3" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-180.png?v=3" />
     <link rel="stylesheet" href="/src/site/site.css" />
   </head>
   <body>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="robin" viewBox="0 0 100 100"><path fill="var(--robin)" fill-rule="evenodd" d="M10 44.2L10.1 42.2L10.5 40.2L11 38.6L11.9 36.5L12.7 35.1L13.9 33.5L15.1 32.3L16.6 31L18 30.2L20.4 29.2L22.8 28.7L24.2 28.6L26.3 28.7L27.9 29.1L29.4 29.6L32 30.9L32.1 30.8L32.7 30.5L33.3 28.8L34 27.2L34.6 26L35.3 24.9L37 22.6L38 21.6L39 20.7L40.3 19.8L41.4 19L42.6 18.4L44 17.8L45.3 17.3L47.1 16.9L49.8 16.4L51.1 16.4L52.8 16.5L55.3 16.9L56.6 17.2L57.8 17.6L59.2 18.1L60.4 18.7L62.8 20.3L64.6 21.9L66.3 23.7L67.2 24.8L68.2 26.5L68.7 26.9L70.3 26.1L72.1 25.3L73.8 24.9L75.5 24.7L77.6 24.7L79 25L80.8 25.5L82.5 26.2L83.9 27.1L85.4 28.3L86.6 29.5L87.5 30.8L88.5 32.4L89 33.7L89.7 35.9L90 37.8L89.9 40.4L89.7 42L89.3 43.5L88.7 45.2L88 46.6L87.3 47.8L86.4 49.2L86.9 51.1L87.3 53.1L87.6 54.8L87.8 56.5L87.8 58.5L87.8 60.2L87.6 62.1L87.3 64.3L86.7 67L85.7 69.8L84.3 73L82.7 75.8L81.7 77.4L80.4 79L79 80.5L77.8 81.8L76.4 83.1L74.6 84.6L73 85.7L71.4 86.7L67.8 88.6L65.7 89.4L63.7 90.1L61.7 90.7L59.8 91.1L57.5 91.5L55.2 91.7L53 91.8L51 91.8L48.7 91.7L46.5 91.4L44.5 91.1L42.3 90.6L40.5 90.1L38.3 89.3L36.5 88.6L34.5 87.6L32.8 86.6L30.9 85.5L29.3 84.4L27.7 83.1L26.4 81.9L24.9 80.4L23.1 78.3L21.1 75.7L19.7 73.3L18.3 70.3L17.6 68.5L17.1 66.7L16.4 63.2L16.1 59.9L16.1 56.1L14.6 54.7L13.4 53.5L12.3 52L11.6 50.7L10.9 49.1L10.4 47.6L10.1 45.9Z"/><path fill="var(--robin)" d="M24 22.3A3.3 3.3 0 1 1 30.7 22.3A3.3 3.3 0 1 1 24 22.3ZM67.4 13.7A5.7 5.7 0 1 1 78.9 13.7A5.7 5.7 0 1 1 67.4 13.7Z"/><g class="lid"><ellipse cx="40.5" cy="58" rx="10.54" ry="12.09" fill="#fff"/><ellipse cx="67.5" cy="58" rx="10.54" ry="12.09" fill="#fff"/><g class="pupil"><ellipse cx="42.8" cy="59.8" rx="5.53" ry="6.17" fill="#080808"/><ellipse cx="66.2" cy="59.8" rx="5.53" ry="6.17" fill="#080808"/></g></g></symbol>
+      <symbol id="vera" viewBox="0 0 100 100"><path fill="var(--vera)" fill-rule="evenodd" d="M9.9 43.2L10 41.2L10.2 39.3L10.6 36.6L11 34.8L11.6 32.9L12.3 30.9L12.9 29.3L14.3 26.6L15.3 24.7L16.5 22.9L17.8 21.2L19.5 19.2L20.7 18L22.3 16.6L23.9 15.3L25.6 14L27.4 12.9L29.4 11.8L31.3 10.9L33.2 10.2L35 9.5L37.3 8.9L39.4 8.5L41.4 8.3L43.4 8.1L45.4 8.1L47.7 8.2L49.7 8.4L51.7 8.8L54 9.3L56 9.9L58.1 10.7L61.4 12.3L63.8 13.8L66.3 15.5L68.9 17.8L71.3 20.2L73.4 22.8L75.2 25.6L76.9 28.6L77.7 30.6L78.4 32.5L79 34.5L79.5 36.7L79.8 38.7L80 40.7L80.1 42.8L80 44.7L79.9 46.8L79.6 48.7L79.1 51L78.6 52.8L78 54.7L76.9 57.2L76.1 58.9L74.8 61.1L88.2 74.5L89.2 75.7L89.9 76.7L90.5 78L90.9 79.5L91.1 80.7L91.1 81.8L90.9 83.4L90.6 84.3L90 85.8L89.3 86.9L88.4 88L87.4 89L86.3 89.8L85.3 90.3L84.2 90.7L82.8 91L81.5 91.2L79.9 91L78.6 90.6L77.3 90L76 89.1L61.7 74.9L57.8 76.3L54.2 77.2L50.3 77.8L46.1 78L42.6 77.9L39 77.5L35.1 76.5L32.1 75.4L29.8 74.4L27.7 73.2L25.6 71.8L23.2 70.1L21.3 68.5L19.3 66.5L17.6 64.5L16.2 62.6L14.7 60.3L13.4 58L12.4 55.8L11.6 53.4L10.8 50.8L10.3 48.3L10.1 45.9Z"/><g class="lid"><ellipse cx="30" cy="43" rx="11.71" ry="13.43" fill="#fff"/><ellipse cx="60" cy="43" rx="11.71" ry="13.43" fill="#fff"/><g class="pupil"><ellipse cx="32.6" cy="45" rx="6.14" ry="6.86" fill="#080808"/><ellipse cx="58.6" cy="45" rx="6.14" ry="6.86" fill="#080808"/></g></g></symbol>
+      <symbol id="otto" viewBox="0 0 100 100"><path fill="var(--otto)" fill-rule="evenodd" d="M7.9 59.8L7.9 52.9L8 52.2L8.4 51.1L8.8 50.3L9.1 49.8L9.6 49.4L10.1 49L11 48.8L12.9 48.7L13 42.3L13.2 40.4L13.5 38.7L14.4 36.4L15.3 34.8L16.4 33.2L17.8 31.9L19.2 31L21.1 30.1L22.8 29.7L24.9 29.4L27.8 29.4L46.8 29.6L46.8 23.7L44.9 22.1L43.9 20.8L43.5 20L43.1 19.1L42.9 18.1L42.9 17.1L43 16L43.3 14.9L43.7 13.8L44.4 12.4L45.2 11.4L45.9 10.8L46.8 10.1L47.8 9.6L49.1 9.3L50.5 9.2L52.2 9.4L53.2 9.8L54.4 10.6L55.4 11.6L56.2 12.7L56.8 14.1L57.1 15.4L57.1 16.5L57 17.6L56.5 19.1L55.9 20.5L55.2 21.4L54.3 22.4L53.2 23.2L53.2 28.5L53.3 29.4L53.4 29.7L75.2 30.1L77 30.4L78.5 30.7L79.8 31.1L81.1 31.8L82.8 32.9L84.2 34.3L84.8 35.1L85.4 36.1L86.3 38L86.8 40L87 42L87.1 49.6L87.4 49.9L89.7 50L90.5 50.2L90.8 50.5L91.3 50.9L91.7 51.5L91.9 52L92 52.6L92.1 53.7L92 67L91.8 68.1L91.3 69.2L90.7 69.9L90.3 70.3L89.8 70.5L89 70.8L87.1 70.8L87.1 76L86.8 78.6L86.5 79.6L86 81.3L85.4 82.7L84.8 83.7L83.6 85.3L82.4 86.5L80.9 87.5L79 88.4L78 88.7L76.5 89L74.2 89.2L31.4 88.6L25.1 88.4L23.8 88.3L21.8 88L19.9 87.3L19 86.9L18.1 86.4L16.4 85L15.1 83.4L14.5 82.4L14 81.4L13.4 79.5L13 77.4L12.9 75.4L12.9 69.9L12.6 69.7L10.4 69.6L9.7 69.4L8.8 68.7L8.3 67.9L7.9 66.8Z"/><g class="lid"><ellipse cx="32" cy="61" rx="14.06" ry="16.11" fill="#fff"/><ellipse cx="68" cy="61" rx="14.06" ry="16.11" fill="#fff"/><g class="pupil"><ellipse cx="35.1" cy="63.4" rx="7.37" ry="8.23" fill="#080808"/><ellipse cx="66.3" cy="63.4" rx="7.37" ry="8.23" fill="#080808"/></g></g></symbol>
+      <symbol id="pepper" viewBox="0 0 100 100"><path fill="var(--pepper)" fill-rule="evenodd" d="M7.9 36L8 33.7L8.2 32.5L8.7 30.8L9.3 29.7L9.8 28.8L10.9 27.6L11.7 26.9L12.3 26.5L13.1 26.1L13.9 25.9L14.8 25.6L15.7 25.5L33.1 25.7L84.7 26.6L85.8 26.7L86.9 27L87.8 27.4L88.8 28L89.7 28.9L90.8 30.2L91.5 31.4L91.9 32.8L92.1 34.2L92 37L91.9 38.2L91.3 39.9L90.7 41.3L89.6 42.9L88.4 43.9L86.8 44.9L86.3 48L85.9 50.4L85.2 53.4L84.4 56L83.5 58.4L82.3 61.4L81.2 63.8L80 66.2L77.9 69.7L75.5 73L72.6 76.2L71.1 77.7L69.7 78.9L68.1 80.2L66.7 81.1L64.8 82.3L63.2 83.1L63.1 86.6L62.9 87.3L62.6 88.1L62.2 89L61.6 89.9L60.9 90.5L60.1 90.9L59.5 91.1L58.6 91.2L40.9 90.9L39.7 90.7L38.6 90.2L38 89.7L37.6 89.1L37.2 88.5L37 87.8L36.9 86.7L36.8 83.1L33.7 81.3L31.8 80L29.7 78.3L27.6 76.3L25.5 74L23.6 71.7L21.6 68.8L20.1 66.4L18.8 63.9L17.6 61.4L16.4 58.4L15.5 55.7L14.8 53.1L14.1 50.3L13.6 47.6L13.1 44L11.7 43.2L10.9 42.6L10 41.8L9.2 40.8L8.6 39.7L8.2 38.5L8 37.4Z"/><g class="lid"><ellipse cx="34.5" cy="50" rx="12.1" ry="13.88" fill="#fff"/><ellipse cx="65.5" cy="50" rx="12.1" ry="13.88" fill="#fff"/><g class="pupil"><ellipse cx="37.2" cy="52.07" rx="6.35" ry="7.09" fill="#080808"/><ellipse cx="64.1" cy="52.07" rx="6.35" ry="7.09" fill="#080808"/></g></g></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"></path><circle cx="11" cy="11" r="8"></circle></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle></symbol><symbol id="i-tasks" viewBox="0 0 24 24"><path d="M13 5h8"></path><path d="M13 12h8"></path><path d="M13 19h8"></path><path d="m3 17 2 2 4-4"></path><rect x="3" y="4" width="6" height="6" rx="1"></rect></symbol><symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"></path></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></symbol><symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 19v3"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><rect x="9" y="2" width="6" height="13" rx="3"></rect></symbol><symbol id="i-clip" viewBox="0 0 24 24"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"></path></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></symbol><symbol id="i-ask" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5"></path><path d="M12 17h.01"></path></symbol><symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"></path><path d="M16 9a5 5 0 0 1 0 6"></path><path d="M19.364 18.364a9 9 0 0 0 0-12.728"></path></symbol><symbol id="i-call" viewBox="0 0 24 24"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"></path></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></symbol><symbol id="i-diff" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path><path d="M9 10h6"></path><path d="M12 13V7"></path><path d="M9 17h6"></path></symbol><symbol id="i-term" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"></path><path d="M11 13h4"></path><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect></symbol><symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path></symbol><symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle><circle cx="5" cy="12" r="1"></circle></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 5h16"></path><path d="M4 12h16"></path><path d="M4 19h16"></path></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path><path d="M14 2v5a1 1 0 0 0 1 1h5"></path><path d="M10 9H8"></path><path d="M16 13H8"></path><path d="M16 17H8"></path></symbol>
+    </svg>
     <a class="skip" href="#main">Skip to content</a>
     <header>
       <div class="wide bar">
@@ -36,22 +49,74 @@
           <p class="go"><a class="button big" href="https://qowdi-demo.emplex.nl">Try the demo</a><a class="more" href="#install">Install it</a></p>
         </div>
         <svg class="q large" viewBox="9 9 82 82" aria-hidden="true"><circle cx="48" cy="48" r="31" fill="none" stroke="currentColor" stroke-width="12" /><path d="M62 64 82 85" stroke="currentColor" stroke-width="12" stroke-linecap="round" /><g class="eyes" fill="currentColor"><circle cx="39" cy="47" r="5.5" /><circle cx="57" cy="47" r="5.5" /></g></svg>
-        <picture class="screen"><source srcset="/site/phone-chat-dark.webp" media="(max-width: 600px) and (prefers-color-scheme: dark)" width="780" height="1600" /><source srcset="/site/phone-chat-light.webp" media="(max-width: 600px)" width="780" height="1600" /><source srcset="/site/agent-dark.webp" media="(prefers-color-scheme: dark)" /><img src="/site/agent-light.webp" width="2560" height="1600" alt="A chat with the agent Robin, who found two concert tickets and now asks before changing the calendar" fetchpriority="high" /></picture>
       </section>
 
-      <section class="wide" id="agents">
-        <div class="head"><h2>Ask once, and they keep an eye on it</h2><p>A ticket that is sold out, a price, a parcel, the weather at eight. An agent checks on its own and writes to you when something changes. It asks first before it touches your calendar.</p></div>
-        <div class="phones">
-          <figure><picture><source srcset="/site/phone-watching-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/phone-watching-light.webp" width="780" height="1600" alt="The Watching page with everything the agents keep an eye on" /></picture><figcaption>Everything they watch is on one page.</figcaption></figure>
-          <figure><picture><source srcset="/site/phone-ask-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/phone-ask-light.webp" width="780" height="1600" alt="An agent asks whether it may move a meeting" /></picture><figcaption>You decide what may happen without asking.</figcaption></figure>
-          <figure><picture><source srcset="/site/phone-call-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/phone-call-light.webp" width="780" height="1600" alt="A voice call with an agent" /></picture><figcaption>Call one and talk. The voice runs at home too.</figcaption></figure>
-        </div>
+      <section class="wide story" id="agents">
+        <!-- One screen that stays while you read. site.js says which step is in view; without it, or without scripts, the whole chat is there. -->
+        <div class="pin"><div class="stage" role="img" aria-label="Qowdi on a Mac and on a phone. The agent Robin finds two concert tickets, asks before moving a meeting, takes a call, and goes on with the same chat on the phone.">
+          <div class="win">
+            <div class="side">
+              <p class="name"><svg class="q" viewBox="9 9 82 82" aria-hidden="true"><circle cx="48" cy="48" r="31" fill="none" stroke="currentColor" stroke-width="12" /><path d="M62 64 82 85" stroke="currentColor" stroke-width="12" stroke-linecap="round" /><g class="eyes" fill="currentColor"><circle cx="39" cy="47" r="5.5" /><circle cx="57" cy="47" r="5.5" /></g></svg>Qowdi</p>
+              <p class="tabs"><b>Chat</b><span>Code</span></p>
+              <p><svg class="i" aria-hidden="true"><use href="#i-pen" /></svg>New chat</p><p><svg class="i" aria-hidden="true"><use href="#i-search" /></svg>Search</p><p><svg class="i" aria-hidden="true"><use href="#i-tasks" /></svg>Tasks<b class="badge">1</b></p><p><svg class="i" aria-hidden="true"><use href="#i-folder" /></svg>Projects</p><p><svg class="i" aria-hidden="true"><use href="#i-image" /></svg>Pictures</p>
+              <p class="label">Agents</p>
+              <p class="on"><svg class="face" aria-hidden="true"><use href="#robin" /></svg>Robin</p><p><svg class="face" aria-hidden="true"><use href="#vera" /></svg>Vera</p><p><svg class="face" aria-hidden="true"><use href="#otto" /></svg>Otto</p><p><svg class="face" aria-hidden="true"><use href="#pepper" /></svg>Pepper</p>
+              <p class="owner"><i>S</i><span>Sam<small>Local models</small></span></p>
+            </div>
+            <div class="chat">
+              <div class="top"><span class="spot"></span><span>Robin<small>Everyday companion</small></span><svg class="i" aria-hidden="true"><use href="#i-globe" /></svg><svg class="i" aria-hidden="true"><use href="#i-dots" /></svg></div>
+              <div class="view"><div class="roll">
+                <div class="g"><p class="me">Can you get me to that Low Lights concert in March? It was sold out</p><div class="it"><p class="did"><svg class="i" aria-hidden="true"><use href="#i-search" /></svg>Searched for Low Lights tickets</p><p>Still sold out, but people do sell theirs in the last weeks. I keep an eye on it and tell you the moment there are two together for a normal price.</p></div><div class="it card"><svg class="i" aria-hidden="true"><use href="#i-eye" /></svg><span><b>Low Lights, two tickets</b><small>Every 30 minutes, until Saturday</small></span></div></div>
+                <div class="g"><div class="it"><p class="did"><svg class="i" aria-hidden="true"><use href="#i-eye" /></svg>Watching: Low Lights, two tickets</p><p>Two seats together just came up: row F, €44 each, which is what they cost new. They go fast, so look soon.</p></div></div>
+                <div class="g"><p class="me">The dentist can see me Thursday at 9:30. Put it in my calendar, and move the standup</p><div class="it"><p>The standup is at 9:15 and you would miss it. The first free spot for everybody is 11:00.</p></div><div class="either"><div class="ask"><svg class="i" aria-hidden="true"><use href="#i-ask" /></svg><span><b>Is this okay?</b><small>Robin wants to change your calendar</small></span><p>Move Standup to 11:00 and add Dentist at 9:30</p><p class="keys"><b>Allow</b><b>Allow in this chat</b><span>Don’t allow</span></p></div><div class="it done"><p class="did"><svg class="i" aria-hidden="true"><use href="#i-check" /></svg>Move Standup to 11:00 and add Dentist at 9:30</p><p>Done. Dentist on Thursday at 9:30, standup at 11:00. Everybody in the standup got the new time.</p></div></div></div>
+                <div class="g last"><p class="me">Tell me when I have to leave on Thursday</p><div class="it"><p class="did"><svg class="i" aria-hidden="true"><use href="#i-clock" /></svg>Planned it</p><p>At 9:05. I send you a message five minutes before.</p></div></div>
+              </div></div>
+              <div class="write">Message Robin<span><svg class="i" aria-hidden="true"><use href="#i-clip" /></svg><i></i><svg class="i" aria-hidden="true"><use href="#i-mic" /></svg><svg class="i" aria-hidden="true"><use href="#i-call" /></svg><b><svg class="i" aria-hidden="true"><use href="#i-up" /></svg></b></span></div>
+            </div>
+            <div class="talk"><p class="who">Robin<small>1:12</small></p><p class="words"><span>The dentist is set for Thursday.</span> <span>Shall I look up how long the drive takes at that hour?</span></p><p class="rounds"><span><i><svg class="i" aria-hidden="true"><use href="#i-mic" /></svg></i>Mute</span><span class="end"><i><svg class="i" aria-hidden="true"><use href="#i-call" /></svg></i>End</span><span class="loud"><i><svg class="i" aria-hidden="true"><use href="#i-sound" /></svg></i>Speaker</span></p></div>
+            <div class="robin"><div><svg class="face" aria-hidden="true"><use href="#robin" /></svg></div></div>
+          </div>
+          <div class="phone"><div class="top"><svg class="i" aria-hidden="true"><use href="#i-menu" /></svg><svg class="face" aria-hidden="true"><use href="#robin" /></svg><span>Robin<small>Everyday companion</small></span></div><div class="view"></div><div class="write">Message Robin<b><svg class="i" aria-hidden="true"><use href="#i-up" /></svg></b></div></div>
+        </div></div>
+        <div class="step"><h2>Ask once, and they keep an eye on it</h2><p>A ticket that is sold out, a price, a parcel, the weather at eight. An agent checks on its own and writes to you when something changes.</p></div>
+        <div class="step"><h2>News comes to you</h2><p>Nothing to open, nothing to check again. Everything your agents are busy with is on one page, and what needs you is on top.</p></div>
+        <div class="step"><h2>It asks before it acts</h2><p>Robin found a time that suits everybody, and still waits for your yes before it touches your calendar. You decide what may happen without asking.</p></div>
+        <div class="step"><h2>Or call, and just talk</h2><p>Interrupt when you like. The voice runs at home too.</p></div>
+        <div class="step"><h2>Walk out of the door and go on</h2><p>It is the same chat on your Mac and on your phone. What you write on one is there on the other.</p></div>
+      </section>
+
+      <section class="wide" id="team">
+        <div class="head"><h2>Give each one a job</h2><p>An agent has a name, a face, a voice and its own work. It remembers what matters, and you can read and delete every memory.</p></div>
+        <ul class="team">
+          <li><svg class="face" aria-hidden="true"><use href="#robin" /></svg><h3>Robin</h3><p>Everyday companion</p></li>
+          <li><svg class="face" aria-hidden="true"><use href="#vera" /></svg><h3>Vera</h3><p>Researcher</p></li>
+          <li><svg class="face" aria-hidden="true"><use href="#otto" /></svg><h3>Otto</h3><p>Programmer</p></li>
+          <li><svg class="face" aria-hidden="true"><use href="#pepper" /></svg><h3>Pepper</h3><p>Cook</p></li>
+        </ul>
       </section>
 
       <section class="wide" id="code">
         <div class="head"><h2>Hand over a coding task</h2><p>Give Qowdi a repository and say what should change. It works in a sandbox, starts the app, tests it and opens a pull request. Or point it at a folder on your Mac and follow along from your phone.</p></div>
-        <picture class="screen"><source srcset="/site/phone-code-dark.webp" media="(max-width: 600px) and (prefers-color-scheme: dark)" width="780" height="1600" /><source srcset="/site/phone-code-light.webp" media="(max-width: 600px)" width="780" height="1600" /><source srcset="/site/code-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/code-light.webp" width="2560" height="1600" alt="A coding session with the changed files on the left and the running app on the right" /></picture>
-        <dl class="facts">
+        <div class="desk">
+          <div class="session" role="img" aria-label="A coding session. Qowdi reads the code, changes two files, runs the tests and starts the app.">
+            <p class="title">Pour-over timer for more cups<small>Local models · Server · sam-demo/pourover</small></p>
+            <p class="me">The timer only works for two cups. Let me pick one to four, and remember it.</p>
+            <p>The recipe can already handle any number of cups. Only the screen was fixed at two.</p>
+            <p class="did"><svg class="i" aria-hidden="true"><use href="#i-file" /></svg>Read recipe.js</p>
+            <div class="diff"><p><svg class="i" aria-hidden="true"><use href="#i-diff" /></svg>app.js<ins>+2</ins><del>−1</del></p><code><del>const plan = recipe(2);</del><ins>let cups = Number(localStorage.cups) || 2;</ins><ins>let plan = recipe(cups);</ins><span>let started = 0;</span></code></div>
+            <p class="did"><svg class="i" aria-hidden="true"><use href="#i-term" /></svg><code>node --test</code>2 passed</p>
+            <p class="did"><svg class="i" aria-hidden="true"><use href="#i-play" /></svg>Started the app</p>
+            <p>You can now pick one to four cups at the top. The grams change with it, and your choice is still there tomorrow.</p>
+          </div>
+          <div class="app" role="group" aria-label="The app it made. You can try it.">
+            <div class="cups"><h3>Pour-over</h3><button type="button" data-cup="-1" aria-label="One cup less">−</button><output id="cups">2 cups</output><button type="button" data-cup="1" aria-label="One cup more">+</button></div>
+            <div class="now"><p id="pour-step">Bloom</p><p id="pour-clock">0:00</p><p id="pour-now">Pour 60 g</p></div>
+            <ol id="pour-plan"><li class="at"><span>0:00</span><span>Bloom</span><span>60 g</span></li><li><span>0:45</span><span>First pour</span><span>220 g</span></li><li><span>1:30</span><span>Last pour</span><span>220 g</span></li><li><span>2:15</span><span>Let it drain</span><span></span></li></ol>
+            <button type="button" id="pour-go">Start</button>
+          </div>
+        </div>
+        <dl class="facts four">
+          <div><dt>Who writes it</dt><dd>Your own models, OpenRouter, or the Claude, Codex or OpenCode you already have. You choose per session.</dd></div>
           <div><dt>In the browser</dt><dd>Files, changes, a live preview and a terminal next to the chat.</dd></div>
           <div><dt>In your terminal</dt><dd>Type <code>qowdi</code> in any project. Sessions carry over to your phone.</dd></div>
           <div><dt>In your editor</dt><dd>Zed and JetBrains can use it as an agent through ACP.</dd></div>
@@ -59,8 +124,12 @@
       </section>
 
       <section class="wide" id="pictures">
-        <div class="head"><h2>Make pictures without counting them</h2><p>They are made on your own graphics chip, so there is no limit and no bill. Describe one, or hand over a photo and say what should be different.</p></div>
-        <picture class="screen"><source srcset="/site/phone-pictures-dark.webp" media="(max-width: 600px) and (prefers-color-scheme: dark)" width="780" height="1600" /><source srcset="/site/phone-pictures-light.webp" media="(max-width: 600px)" width="780" height="1600" /><source srcset="/site/pictures-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/pictures-light.webp" width="2560" height="1280" alt="The Pictures page with a cabin by the sea, a fox reading a map and a mushroom lamp" /></picture>
+        <div class="head"><h2>Make pictures without counting them</h2><p>They are made on your own graphics chip, so there is no limit and no bill. Describe one, or hand over a photo and say what should be different. Crop, brush and compare in the same place, or pick an online model with your own key.</p></div>
+        <div class="pictures">
+          <figure><img loading="lazy" src="/src/site/coast.webp" width="1010" height="758" alt="A red cabin with lit windows on rocks by the sea" /><figcaption>Red cabin on a rocky coast at dusk, wide</figcaption></figure>
+          <figure><img loading="lazy" src="/src/site/fox.webp" width="760" height="760" alt="A drawn fox under a tree, reading a map" /><figcaption>A fox reading a map, picture book style</figcaption></figure>
+          <figure><img loading="lazy" src="/src/site/tower.webp" width="570" height="760" alt="A painted lookout tower between fir trees" /><figcaption>Watercolour of a lookout tower in the woods, tall</figcaption></figure>
+        </div>
       </section>
 
       <section class="wide api" id="api">
@@ -72,15 +141,32 @@
         <pre tabindex="0" aria-label="Example in Python"><code><span>from</span> openai <span>import</span> OpenAI
 
 client = OpenAI(
-    base_url=<b>"https://your-qowdi/v1"</b>,
+<mark>    base_url=<b>"https://your-qowdi/v1"</b>,
     api_key=<b>"qw-…"</b>,
-)
+</mark>)
 answer = client.responses.create(
     model=<b>"local"</b>,
     input=<b>"Name three birds that stay all winter."</b>,
 )
 <span>print</span>(answer.output_text)</code></pre>
-        <picture class="screen tall"><source srcset="/site/api-dark.webp" media="(prefers-color-scheme: dark)" /><img loading="lazy" src="/site/api-light.webp" width="2560" height="1600" alt="The playground of the API with a question, an answer and the settings of the model" /></picture>
+      </section>
+
+      <section class="wide" id="more">
+        <div class="head"><h2>Arrange it your way</h2><p>It starts simple. What you don’t need stays out of sight, and what you do need is a switch away.</p></div>
+        <dl class="list">
+          <div><dt>A model for each job</dt><dd>One for chat, another for code, a different one for a single agent.</dd></div>
+          <div><dt>Live calls</dt><dd>Choose a model that hears and speaks in one go.</dd></div>
+          <div><dt>Long tasks</dt><dd>They go on in the background while you do something else.</dd></div>
+          <div><dt>Files per agent</dt><dd>What an agent made or was given stays with that agent.</dd></div>
+          <div><dt>Teamwork</dt><dd>Agents ask each other for help, hand over work, and make a new agent when you want one.</dd></div>
+          <div><dt>Board</dt><dd>A kanban board you share with your agents. You choose the columns and who works in them.</dd></div>
+          <div><dt>Calendar</dt><dd>Your own plans next to theirs. Give an agent a task on a date, or just remind yourself.</dd></div>
+          <div><dt>Garden</dt><dd>A small place where your agents walk, work and wave when they need you.</dd></div>
+          <div><dt>Diagrams</dt><dd>Drawn in the chat, where you would see code.</dd></div>
+          <div><dt>Links</dt><dd>They open in a browser next to the chat, and you just type in it.</dd></div>
+          <div><dt>Themes</dt><dd>Light, dark, or one of fifteen others, such as Tokyo Night and Catppuccin.</dd></div>
+          <div><dt>Paying</dt><dd>An agent asks before every payment, unless you switch that off for it.</dd></div>
+        </dl>
       </section>
 
       <section class="wide" id="one">
@@ -104,11 +190,11 @@ answer = client.responses.create(
         </ol>
         <div class="table"><table>
           <caption>What fits your computer</caption>
-          <thead><tr><th scope="col">Memory</th><th scope="col">Chat model</th><th scope="col">Also runs at home</th><th scope="col">Download</th></tr></thead>
+          <thead><tr><th scope="col">Memory</th><th scope="col">Chat model</th><th scope="col">Also runs at home</th><th scope="col">Download on a Mac</th></tr></thead>
           <tbody>
-            <tr><th scope="row">24 GB or more</th><td>Gemma 4 26B</td><td>Voice, dictation, file search, pictures on a Mac</td><td>about 24 GB</td></tr>
+            <tr><th scope="row">24 GB or more</th><td>Gemma 4 26B</td><td>Voice, dictation, file search, pictures on a Mac</td><td>about 30 GB</td></tr>
             <tr><th scope="row">12 to 24 GB</th><td>Gemma 4 E4B</td><td>Voice, dictation, file search, pictures on a Mac</td><td>about 13 GB</td></tr>
-            <tr><th scope="row">Less</th><td>Any model on OpenRouter, with your own key</td><td>Everything except the models</td><td>small</td></tr>
+            <tr><th scope="row">Less</th><td>Any model on OpenRouter, with your own key</td><td>Everything except the models</td><td>only the browser for agents</td></tr>
           </tbody>
         </table></div>
       </section>

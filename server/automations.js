@@ -148,7 +148,7 @@ async function tick() {
     if (working || off) return;
     // One at a time, the longest waiting first. The owner's own chats go before it, for up to ten minutes.
     const first = all("SELECT * FROM automations WHERE state LIKE '%\"queue\":[{%'").map((a) => ({ a, e: parse(a.state).queue[0] })).sort((x, y) => x.e.at - y.e.at)[0];
-    if (first && (!busyThreads().length || first.e.at < now() - POLITE)) work(first.a, first.e);
+    if (first && (!busyThreads(true).length || first.e.at < now() - POLITE)) work(first.a, first.e);
   } catch (e) { console.error('Automations:', e.message); } finally { checking = false; }
 }
 export function startAutomations() {

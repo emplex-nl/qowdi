@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { echo, makeTalk, strange } from '../web/src/talk.js';
-import { makeEar, voiced } from '../web/src/voice.js';
+import { echo, makeLive, makeTalk, strange } from '../web/src/talk.js';
+import { fromPcm, makeEar, makeTape, pcm, resample, voiced } from '../web/src/voice.js';
 
 const tick = (ms = 5) => new Promise((ok) => setTimeout(ok, ms));
 // A call with a pretend line: every sentence plays until play.end() says it is over.
@@ -52,4 +52,31 @@ test('the ear hears a voice and not a hiss, a click or a hum that stays', () => 
   assert.deepEqual(run(rest(1000), hiss(1500), rest(1000)), []); assert.deepEqual(run(rest(1000), tone(60), rest(1000)), []);
   assert.deepEqual(run(rest(1000), tone(1000), rest(1000)).slice(0, 2), ['start', 'sure']); assert.equal(run(rest(1000), tone(300), rest(1000)).length, 2);
   assert.equal(run(rest(500), tone(8000, 0.05)).length, 3, 'a hum ends by itself');
+});
+
+// Live calls: the tape and the microphone, with a clock the test moves.
+const sound = (seconds, v = 0.3) => Buffer.from(pcm(new Float32Array(24000 * seconds).fill(v)).buffer).toString('base64');
+function liveCall() {
+  const log = { at: 0, put: [], hushed: 0, sent: [], heard: [], states: [], words: [], volume: 1, started: 0 };
+  const talk = makeLive({ line: { rate: 16000, volume: (v) => { log.volume = v; }, stream: (o) => makeTape({ ...o, clock: () => log.at, put: (x, from) => log.put.push({ seconds: x.length / 24000, from }), hush: () => { log.hushed++; } }) },
+    send: async (b) => { log.sent.push(new Int16Array(b)); }, heard: (item, ms) => log.heard.push([item, ms]), show: (v) => log.states.push(v), caption: (c) => log.words.push(c.text), started: () => { log.started++; } });
+  return { talk, log };
+}
+test('live sound is made ready for the line, and back', () => {
+  for (const rate of [16000, 44100, 48000]) { const fit = resample(rate, 24000); let n = 0; let top = 0; for (let i = 0; i < 50; i++) { const out = fit(Float32Array.from({ length: 1024 }, (_, k) => Math.sin((i * 1024 + k) / rate * 2 * Math.PI * 300) * 0.5)); n += out.length; for (const v of out) top = Math.max(top, Math.abs(v)); } assert.ok(Math.abs(n - 50 * 1024 / rate * 24000) < 4, `${rate}: ${n}`); assert.ok(top > 0.45 && top <= 0.5); }
+  const back = fromPcm(sound(0.01)); assert.equal(back.length, 240); assert.ok(Math.abs(back[9] - 0.3) < 0.001);
+});
+test('a live voice plays without gaps, and the words follow it', async () => {
+  const { talk, log } = liveCall(); talk.event({ t: 'busy', on: true }); assert.deepEqual(log.states, [], 'it still rings'); talk.event({ t: 'said', item: 'a', text: 'Hi there. How are you?' }); talk.event({ t: 'sound', item: 'a', data: sound(1) }); talk.event({ t: 'sound', item: 'a', data: sound(1) });
+  assert.equal(log.started, 1); assert.equal(talk.state(), 'talking'); assert.equal(log.put[1].from, log.put[0].from + 1); log.at = 0.5; await tick(50); assert.equal(log.words.at(-1), 'Hi there.'); log.at = 1.8; await tick(50); assert.equal(log.words.at(-1), 'How are you?');
+  talk.event({ t: 'busy', on: false }); log.at = 2.2; await tick(50); assert.equal(talk.state(), 'listening'); talk.close();
+});
+test('talking through a live voice stops it and tells how much you heard', async () => {
+  const { talk, log } = liveCall(); talk.event({ t: 'sound', item: 'a', data: sound(3) }); log.at = 1.1; talk.event({ t: 'hear', on: true }); talk.event({ t: 'hush' });
+  assert.equal(log.hushed, 1); assert.deepEqual(log.heard, [['a', 1000]]); assert.equal(talk.state(), 'hearing'); talk.close();
+});
+test('while it speaks, a live line gets silence and not its own echo; when you speak it gets your first words too', async () => {
+  const { talk, log } = liveCall(); const loudest = () => Math.max(0, ...log.sent.flatMap((b) => [...b].map(Math.abs))); const quiet = () => new Float32Array(1024).fill(0.002); const voice = (i) => Float32Array.from({ length: 1024 }, (_, k) => Math.sign(Math.sin((i * 1024 + k) / 16000 * 2 * Math.PI * 140)) * 0.3);
+  talk.mic(voice(0)); await tick(); assert.equal(log.sent.length, 0, 'nothing before it picks up'); talk.event({ t: 'sound', item: 'a', data: sound(60) }); for (let i = 0; i < 20; i++) talk.mic(quiet()); await tick(); assert.ok(log.sent.length); assert.equal(loudest(), 0);
+  for (let i = 0; i < 20; i++) talk.mic(voice(i)); await tick(); assert.ok(loudest() > 9000); assert.equal(log.volume, 0.25); assert.equal(talk.state(), 'hearing'); talk.close(); assert.equal(log.volume, 1);
 });

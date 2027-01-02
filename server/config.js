@@ -20,12 +20,18 @@ export const DEFAULTS = {
   previewHosts: [],         // where apps you make are shown when you are not at home: '*.qowdi.example.com' gives each session a name of its own, or list a few fixed names
   site: false,              // visitors from the internet see the page about Qowdi at /, and sign in at /sign-in
   demoHost: '',             // a name where only the demo is shown: made-up data, no model
-  engine: 'openrouter',     // 'local' or 'openrouter'
+  engine: 'openrouter',     // 'local', 'openrouter' or 'venice'
   memory: 'full',           // 'full', 'balanced' (the model leaves the memory after a while without use) or 'low'
   lightBrowser: true,       // agents read pages in a small browser, and use Chromium where that falls short
   partner: '',              // 'claude' or 'codex' answers in chats and sessions without an agent, 'claude@<id>' the one on that computer
   partnerOn: '',            // the name of that computer
   partnerModels: {},        // what was chosen for each, such as { claude: { model: 'opus', effort: 'high' } }
+  advanced: false,          // true: every part of Qowdi can have a provider and model of its own, and so can every agent
+  uses: {},                 // then these: { chat, code, agent, image, speech, transcribe }, each { engine: 'local' | 'openrouter' | 'venice' | 'claude@<id>', model, effort }; what is missing follows the settings above
+  live: {},                 // models that hear and speak in one go for calls, for each engine: { openrouter: 'maker/model', local: 'name' }; empty is the usual way: listen, think, speak
+  library: [],              // the local models that are installed: { id, kind, settings }; `local` below holds the ones in use
+  downloads: [],            // models that are coming in, to go on after a restart
+  voiceLists: {},           // the voices of speech models that only some agents use
   keepFreeGB: 20,           // model downloads stop before they eat into this
   codeRoots: [],            // folders the Code area may open
   welcome: false,           // the owner is still setting up
@@ -39,6 +45,15 @@ export const DEFAULTS = {
     voice: 'gb_jane_neutral',
     transcribe: 'mistralai/voxtral-mini-transcribe-3-1',
   },
+  venice: {
+    chat: 'qwen-4-35b-a3b',
+    image: 'z-image-turbo',
+    edit: 'firered-image-edit', // for changing a picture when the model above only makes new ones
+    speech: 'tts-kokoro',
+    voice: 'af_heart',
+    transcribe: 'nvidia/parakeet-tdt-0.6b-v3',
+    embedding: 'text-embedding-bge-m3',
+  },
 };
 
 const read = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return {}; throw new Error(`${file} is not valid JSON: ${e.message}`); } };
@@ -49,6 +64,7 @@ export const config = {
   ...DEFAULTS, ...saved,
   local: { ...DEFAULTS.local, ...saved.local },
   openrouter: { ...DEFAULTS.openrouter, ...saved.openrouter },
+  venice: { ...DEFAULTS.venice, ...saved.venice },
 };
 export function saveConfig(patch) {
   for (const [k, v] of Object.entries(patch)) config[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...config[k], ...v } : v;

@@ -20,8 +20,9 @@ export const Parts = ({ d, pick, onPick }) => <ul className="list parts">{d.part
 export const sizeOf = (d, pick) => d.parts.filter((p) => pick.includes(p.id) && !p.ready).reduce((n, p) => n + p.gb, 0);
 
 // The same list in Settings, only there when something is missing
-export function Missing() {
-  const [d, start, stop] = useInstall(); const [pick, setPick] = useState(null); if (!d || (!d.work && d.parts.every((p) => p.ready))) return null;
+// When there is a local model already, the others are under Local models, and only what is not a model is left for here.
+export function Missing({ rest }) {
+  const [all, start, stop] = useInstall(); const [pick, setPick] = useState(null); const d = all && rest && !all.work?.on ? { ...all, parts: all.parts.filter((p) => p.id === 'browser') } : all; if (!d || ((!d.work || (rest && !d.work.on)) && d.parts.every((p) => p.ready))) return null;
   const on = d.work?.on; const mine = pick || d.parts.filter((p) => !p.ready).map((p) => p.id);
   return <section><h2>{on ? 'Installing' : 'Not installed yet'}</h2>{!d.local && <p className="muted">{d.memoryGB < 12 ? `Local models need at least 12 GB of memory. This server has ${d.memoryGB} GB.` : 'There are no ready-made local models for this computer.'}</p>}<Parts d={on ? d : { ...d, parts: d.parts.filter((p) => !p.ready) }} pick={on ? null : mine} onPick={setPick} />{d.work?.error && <p className="bad" role="alert">{d.work.error}</p>}
     <div>{on ? <Do act={stop}>Stop</Do> : <Btn type="button" disabled={!mine.length} onClick={() => attempt(() => start(mine))}>Install {!!sizeOf(d, mine) && gb(sizeOf(d, mine))}</Btn>}</div></section>;

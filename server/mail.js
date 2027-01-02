@@ -12,6 +12,7 @@ import { dir } from './config.js';
 import { all, get, id, insert, now, parse, run } from './db.js';
 import { textOf } from './documents.js';
 import { fileOf, saveFile } from './files.js';
+import { fileFor } from './agentfiles.js';
 import { slug } from './mcp.js';
 import { isPrivate, publicLookup } from './net.js';
 import { plain } from './tools.js';
@@ -151,6 +152,40 @@ export async function attachment(ctx, a) {
   return { file, text };
 }
 
+// --- Waiting for a mail, such as the one that confirms a new account ---
+const PROOF = /confirm|verif|activat|valid|sign.?in|log.?in|magic|reset|invit|accept|complet|bevestig|activeer|aanmeld|inlog|potwierd|aktyw|zaloguj|bestätig|aktivier|anmeld|valider|connexion|iniciar/i; const ASIDE = /unsubscribe|afmeld|uitschrij|abmeld|wypisz|privacy|terms|preferences|\/(help|support)\b|\.(png|jpe?g|gif|svg|css|ico)(\?|$)/i;
+export function proofIn({ subject, text, html }) {
+  const seen = new Map(); const add = (url, words) => { if (url.length > 3000) return; url = url.replaceAll('&amp;', '&'); while (/[).,;>\]]$/.test(url)) url = url.slice(0, -1); if (!/^https?:\/\//i.test(url) || ASIDE.test(`${url} ${words}`)) return; const n = (PROOF.test(words) ? 2 : 0) + (PROOF.test(url) ? 1 : 0); if (n && !((seen.get(url)?.n || 0) >= n)) seen.set(url, { n, words: line(words, 60) }); };
+  // Cut at every link first: one expression over the whole mail can be kept busy for minutes by somebody who means harm.
+  for (const part of String(html || '').slice(0, 400_000).split(/<a\s/i).slice(1, 400)) { const end = part.indexOf('>'); if (end < 0 || end > 6000) continue; const m = /(?:^|\s)href\s{0,9}=\s{0,9}(?:"([^"]+)"|'([^']+)')/i.exec(part.slice(0, end)); if (m) add((m[1] || m[2]).trim(), plain(part.slice(end + 1, end + 2001).split(/<\/a>/i)[0])); }
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"]+/g)) add(m[0], text.slice(Math.max(0, m.index - 80), m.index));
+  const t = `${subject}\n${text}`.replace(/https?:\/\/\S+/g, ' '); const codes = new Set();
+  for (const m of t.matchAll(/(?:\bcodes?\b|\bpin\b|\botp\b|passcode|password|\bkod\b|\bcódigo\b)/gi)) { const from = Math.max(0, m.index - 60); for (const c of t.slice(from, m.index + 160).matchAll(/(?<![\w-])(\d{3}[ -]\d{3}|\d{4,8}|(?=[A-Z0-9]*\d)[A-Z0-9]{6,8})(?![\w-])/g)) if (!/^(19|20)\d\d$/.test(c[1])) codes.add(c[1].replace(/[ -]/g, '')); }
+  return { links: [...seen].sort((a, b) => b[1].n - a[1].n).slice(0, 3).map(([url, x]) => ({ url, words: x.words })), codes: [...codes].slice(0, 3) };
+}
+const given = new Map(); // threadId -> the mails that were handed over already, so a second wait waits for the next one
+const nap = (ms, signal) => new Promise((ok, no) => { const stop = () => { clearTimeout(t); no(new Error('Stopped.')); }; const t = setTimeout(() => { signal?.removeEventListener('abort', stop); ok(); }, ms); signal?.aborted ? stop() : signal?.addEventListener('abort', stop, { once: true }); });
+export const waitTime = (a) => Math.min(10, Math.max(1, Math.round(Number(a.minutes) || 5)));
+export async function waitFor(ctx, { mailbox, from, words, minutes }) {
+  const b = pick(ctx.agent, mailbox); const since = ctx.since - 15_000; const end = now() + (Number(process.env.QOWDI_MAIL_WAIT) || waitTime({ minutes }) * 60_000); const key = ctx.home || ctx.thread.id; if (given.size > 200) given.clear(); const had = given.get(key) || new Set(); given.set(key, had);
+  const who = line(from, 200).toLowerCase().replace(/^(https?:\/\/)?(www\.)?/, '').replace(/^.*@/, '').split('/')[0]; const name = who.includes('.') ? who.split('.').slice(0, -1).findLast((x) => x.length > 3 || !/^(com?|org|net|gov|ac|edu)$/.test(x)) || who : who; const need = line(words, 200).toLowerCase(); const others = new Map();
+  const fits = (m) => (!name && !need) || (!!name && `${m.from} ${m.name} ${m.subject}`.toLowerCase().includes(name)) || (!!need && `${m.subject} ${m.text}`.toLowerCase().includes(need));
+  const look = async (uid, raw) => { const k = `${b.id} ${uid}`; if (had.has(k) || others.has(uid)) return null; const m = await open(raw, b); if (b.kind !== 'domain' && b.own && !isFor(m, b.own)) return null; if (!fits(m)) { others.set(uid, m); return null; } had.add(k); const { html } = await PostalMime.parse(raw, { maxNestingDepth: 30 }); return { ...m, id: String(uid), box: b, ...proofIn({ ...m, html }) }; };
+  const every = Number(process.env.QOWDI_MAIL_LOOK) || 4000; let found = null;
+  if (b.kind === 'domain') while (!found) {
+    for (const r of all('SELECT id FROM mails WHERE mailbox_id=? AND address=? AND out=0 AND created>=? ORDER BY id', b.id, b.own, since)) if ((found = await look(r.id, await readFile(pathOf(r.id))))) break;
+    if (found || now() >= end) break; await nap(Math.min(every, 1000), ctx.signal);
+  } else found = await inbox(b, async (c) => {
+    const at = await c.mailboxOpen('INBOX', { readOnly: true }); let next = Math.max(1, at.uidNext - 30);
+    for (;;) {
+      const uids = ((await c.search({ uid: `${next}:*` }, { uid: true })) || []).filter((u) => u >= next).sort((x, y) => x - y);
+      for (const uid of uids) { next = uid + 1; const m = await c.fetchOne(String(uid), { internalDate: true, source: { maxLength: TEXT } }, { uid: true }); if (m?.source && new Date(m.internalDate || 0).getTime() >= since) { const r = await look(uid, m.source); if (r) return r; } }
+      if (now() >= end) return null; await nap(every, ctx.signal).catch((e) => { throw say(e.message); }); await c.noop();
+    }
+  });
+  return { found, others: [...others].slice(-5).map(([id, m]) => ({ id, from: m.from, subject: m.subject })), address: addressOf(b) };
+}
+
 // --- Sending ---
 const EMAIL = /^[^\s@<>,;:"()[\]\\]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 export function people(v) {
@@ -164,7 +199,7 @@ export async function draft(ctx, a) {
   const b = pick(ctx.agent, a.mailbox); const c = confOf(b); if (!c.smtp) throw new Error(`${addressOf(b)} can only receive.`);
   const back = a.reply_to ? await fetchMail(ctx, { mailbox: a.mailbox, id: a.reply_to }) : null; const to = people(a.to?.length ? a.to : back ? back.replyTo || back.from : ''); if (!to.length) throw new Error('Say who it goes to.');
   const text = String(a.text || '').trim().slice(0, 50_000); if (!text) throw new Error('The mail has no text.');
-  const files = (Array.isArray(a.files) ? a.files : []).slice(0, 10).map((f) => fileOf(ctx.agent.user_id, f) || (() => { throw new Error('A file to send along was not found.'); })()); if (files.reduce((n, f) => n + f.size, 0) > 20_000_000) throw new Error('Those files are too large to mail.');
+  const files = (Array.isArray(a.files) ? a.files : []).slice(0, 10).map((f) => fileFor(ctx.agent, f) || (() => { throw new Error('A file to send along was not found.'); })()); if (files.reduce((n, f) => n + f.size, 0) > 20_000_000) throw new Error('Those files are too large to mail.');
   const user = get('SELECT name FROM users WHERE id=?', ctx.agent.user_id); const subject = line(a.subject, 300) || (back ? /^re:/i.test(back.subject) ? back.subject : `Re: ${back.subject}` : ''); if (!subject) throw new Error('The mail has no subject.');
   const d = { box: b, from: { address: addressOf(b), name: b.own ? ctx.agent.name : c.name || user.name }, to, cc: people(a.cc), subject, text, files, back: back && { from: back.from, replyTo: back.replyTo, auto: back.auto, verified: back.verified, messageId: back.messageId, refs: back.refs } };
   drafts.set(key, { at: now(), d }); return d;

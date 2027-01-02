@@ -56,7 +56,7 @@ var commands = []slash{
 	{"devices", "Phones and other computers", false},
 	{"account", "Password and signed-in devices", false},
 	{"log", "What the agents did", false},
-	{"watching", "Tasks, news and goals", false},
+	{"tasks", "Background work, plans and news", false},
 	{"automations", "Coding tasks that start by themselves", false},
 	{"projects", "Chats that share files", false},
 	{"files", "Your files and pictures", false},
@@ -98,7 +98,7 @@ func (u *ui) page(name string) *page {
 	c := u.c
 	switch name {
 	case "", "settings":
-		names := [][2]string{{"models", "Models"}, {"mcp", "MCP"}, {"mailboxes", "Mailboxes"}, {"skills", "Skills"}, {"memory", "Memory"}, {"github", "GitHub"}, {"devices", "Devices"}, {"account", "Account"}, {"log", "Log"}, {"agents", "Agents"}, {"watching", "Watching"}, {"automations", "Automations"}, {"projects", "Projects"}, {"files", "Files"}, {"keys", "API keys"}, {"usage", "API usage"}}
+		names := [][2]string{{"models", "Models"}, {"mcp", "MCP"}, {"mailboxes", "Mailboxes"}, {"skills", "Skills"}, {"memory", "Memory"}, {"github", "GitHub"}, {"devices", "Devices"}, {"account", "Account"}, {"log", "Log"}, {"agents", "Agents"}, {"tasks", "Tasks"}, {"automations", "Automations"}, {"projects", "Projects"}, {"files", "Files"}, {"keys", "API keys"}, {"usage", "API usage"}}
 		var l []item
 		for _, n := range names {
 			l = append(l, item{title: n[1], do: func() (next, error) { return next{page: u.page(n[0])}, nil }})
@@ -135,8 +135,8 @@ func (u *ui) page(name string) *page {
 		}}
 	case "agents":
 		return &page{title: "Agents", load: u.agents}
-	case "watching":
-		return &page{title: "Watching", load: u.watching}
+	case "tasks", "watching":
+		return &page{title: "Tasks", load: u.watching}
 	case "automations":
 		return &page{title: "Automations", load: u.automations}
 	case "projects":
@@ -157,7 +157,7 @@ func empty(l []J, s string) string {
 	return s
 }
 func result(s string) string {
-	if r := map[string]string{"done": "Done", "failed": "Failed", "declined": "Declined", "waiting": "Waiting for you", "running": "Running", "stopped": "Stopped"}[s]; r != "" {
+	if r := map[string]string{"done": "Done", "failed": "Failed", "declined": "Declined", "waiting": "Waiting for you", "running": "Running", "stopped": "Stopped", "queued": "Waits its turn", "working": "Working", "teammate": "Waits for a teammate", "blocked": "Blocked", "refused": "Turned down", "handed": "Handed over"}[s]; r != "" {
 		return r
 	}
 	return s
@@ -167,14 +167,20 @@ func result(s string) string {
 var jobs = [][2]string{{"chat", "Chat"}, {"image", "Images"}, {"speech", "Voice"}, {"transcribe", "Dictation"}, {"embedding", "File search"}}
 
 func (u *ui) status2() (J, error) { me, err := u.c.get("me"); return me.O("status"), err }
-func (u *ui) keyForm(then string) act {
-	return ask(&form{title: "OpenRouter key", note: "Make one at https://openrouter.ai/settings/keys", yes: "Save", fields: []field{{label: "Key", secret: true}}, send: func(v []string) (next, error) {
-		b := J{"openrouterKey": v[0]}
+
+// A service on the internet that runs models: its name, what says there is a key, and where to make one
+type cloud struct{ id, name, has, url string }
+
+var clouds = []cloud{{"openrouter", "OpenRouter", "hasKey", "https://openrouter.ai/settings/keys"}, {"venice", "Venice", "hasVenice", "https://venice.ai/settings/api"}}
+
+func (u *ui) keyForm(c cloud, use bool) act {
+	return ask(&form{title: c.name + " key", note: "Make one at " + c.url, yes: "Save", fields: []field{{label: "Key", secret: true}}, send: func(v []string) (next, error) {
+		b := J{c.id + "Key": v[0]}
 		if _, err := u.c.patch("settings", b); err != nil {
 			return next{}, err
 		}
-		if then != "" {
-			if _, err := u.c.patch("settings", J{"engine": then}); err != nil {
+		if use {
+			if _, err := u.c.patch("settings", J{"engine": c.id}); err != nil {
 				return next{}, err
 			}
 		}
@@ -194,13 +200,17 @@ func (u *ui) models() ([]item, string, error) {
 	if m.O("local").O("chat") == nil {
 		about = "No model installed. Run qowdi setup first."
 	}
-	router := u.send2("PATCH", "settings", J{"engine": "openrouter", "partner": ""}, "Models run on OpenRouter")
-	if !s.B("hasKey") {
-		router = u.keyForm("openrouter")
+	on := s.S("engine")
+	run := func(c cloud) act {
+		if !s.B(c.has) {
+			return u.keyForm(c, true)
+		}
+		return u.send2("PATCH", "settings", J{"engine": c.id, "partner": ""}, "Models run on "+c.name)
 	}
 	out := []item{{title: "Run models on", head: true},
 		{title: "Local models", about: about, value: tick(own && local), do: u.send2("PATCH", "settings", J{"engine": "local", "partner": ""}, "Models run on your server")},
-		{title: "OpenRouter", about: "Larger models, paid per use. Messages leave your server.", value: tick(own && !local), do: router}}
+		{title: "OpenRouter", about: "Larger models, paid per use. Messages leave your server.", value: tick(own && on == "openrouter"), do: run(clouds[0])},
+		{title: "Venice", about: "Private and open models, paid per use. Messages leave your server.", value: tick(own && on == "venice"), do: run(clouds[1])}}
 	home := map[string]bool{}
 	for _, p := range s.L("partners") {
 		home[p.S("kind")] = home[p.S("kind")] || p.S("on") == ""
@@ -240,7 +250,7 @@ func (u *ui) models() ([]item, string, error) {
 		}
 		base := "the models on your server"
 		if !local {
-			base = "OpenRouter"
+			base = providerName(on)
 		}
 		return out, "Agents, calls and automations use " + base + ".", nil
 	}
@@ -267,21 +277,25 @@ func (u *ui) models() ([]item, string, error) {
 		out = append(out, item{title: "Free up now", about: "The model loads again with your next message", do: u.send2("POST", "memory/free", J{}, "Memory is free")})
 		return out, fmt.Sprintf("%.0f GB memory · %.0f GB storage free", s.N("memoryGB"), s.N("freeGB")), nil
 	}
-	out = append(out, item{title: "OpenRouter", head: true})
+	c := clouds[0]
+	if on == clouds[1].id {
+		c = clouds[1]
+	}
+	out = append(out, item{title: c.name, head: true})
 	for _, j := range jobs[:4] {
-		out = append(out, item{title: j[1], value: m.O("openrouter").S(j[0]), do: func() (next, error) { return next{page: u.pick(j[0], j[1])}, nil }})
+		out = append(out, item{title: j[1], value: m.O(c.id).S(j[0]), do: func() (next, error) { return next{page: u.pick(c, j[0], j[1])}, nil }})
 	}
 	v := "None"
-	if s.B("hasKey") {
+	if s.B(c.has) {
 		v = "Saved"
 	}
-	k := item{title: "OpenRouter key", value: v, do: u.keyForm("")}
-	if s.B("hasKey") {
-		k.more = []key2{{"backspace", "remove", sure("Remove the OpenRouter key?", "Qowdi switches back to the models on your server.", "Remove", func() (next, error) {
+	k := item{title: c.name + " key", value: v, do: u.keyForm(c, false)}
+	if s.B(c.has) {
+		k.more = []key2{{"backspace", "remove", sure("Remove the "+c.name+" key?", "Qowdi switches back to the models on your server.", "Remove", func() (next, error) {
 			if _, err := u.c.patch("settings", J{"engine": "local"}); err != nil {
 				return next{}, err
 			}
-			_, err := u.c.patch("settings", J{"openrouterKey": ""})
+			_, err := u.c.patch("settings", J{c.id + "Key": ""})
 			return next{say: "Removed"}, err
 		})}}
 	}
@@ -307,9 +321,9 @@ func tick(b bool) string {
 	}
 	return ""
 }
-func (u *ui) pick(job, name string) *page {
+func (u *ui) pick(c cloud, job, name string) *page {
 	return &page{title: name, note: "Type to search.", load: func() ([]item, string, error) {
-		l, err := u.c.all("openrouter/models?kind=" + job)
+		l, err := u.c.all(c.id + "/models?kind=" + job)
 		var out []item
 		for _, x := range l {
 			b := J{job: x.S("id")}
@@ -321,7 +335,7 @@ func (u *ui) pick(job, name string) *page {
 				price = fmt.Sprintf("$%.2f in, $%.2f out per million", x.N("input"), x.N("output"))
 			}
 			out = append(out, item{title: x.S("name"), about: x.S("id"), value: price, do: func() (next, error) {
-				_, err := u.c.patch("settings", J{"openrouter": b})
+				_, err := u.c.patch("settings", J{c.id: b})
 				return next{back: 1}, err
 			}})
 		}
@@ -674,7 +688,7 @@ func trusts() [][2]string {
 	return l
 }
 
-// Watching
+// Tasks
 func rule(r J) string {
 	switch r.S("kind") {
 	case "once":
@@ -749,7 +763,7 @@ func (u *ui) watching() ([]item, string, error) {
 		}
 		go func() { _, _ = u.c.post("feed/seen", nil) }()
 	}
-	out = append(out, item{title: "Watching and tasks", head: true})
+	out = append(out, item{title: "Planned and watching", head: true})
 	for _, s := range d.L("schedules") {
 		v := rule(s.O("rule"))
 		if !s.B("enabled") {
@@ -772,7 +786,7 @@ func (u *ui) watching() ([]item, string, error) {
 		}})})
 	}
 	if l := d.L("goals"); len(l) > 0 {
-		out = append(out, item{title: "Goals", head: true})
+		out = append(out, item{title: "Working on", head: true})
 		for _, g := range l {
 			out = append(out, item{title: oneLine(g.S("title")), about: oneLine(g.S("note")), value: result(g.S("status")), do: func() (next, error) { return next{close: true, cmd: u.resume(g.S("threadId"))}, nil }, more: []key2{{"ctrl+r", "continue", u.send2("POST", "goals/"+g.S("id")+"/again", nil, "Going on")}}})
 		}
@@ -798,7 +812,7 @@ func (u *ui) okay(a J) *page {
 	return &page{title: oneLine(a.S("title")), note: note, items: []item{{title: "Yes", do: yes("once")}, {title: "No", do: yes("no")}}}
 }
 func (u *ui) schedule(id string) *page {
-	return &page{title: "Watching", load: func() ([]item, string, error) {
+	return &page{title: "Tasks", load: func() ([]item, string, error) {
 		d, err := u.c.get("activity")
 		for _, s := range d.L("schedules") {
 			if s.S("id") != id {

@@ -10,11 +10,12 @@ const DARK = { foreground: '#e6e6e6', cursor: '#e6e6e6', selectionBackground: '#
 const LIGHT = { foreground: '#1f1f1f', cursor: '#1f1f1f', selectionBackground: '#cfe0f7', black: '#1f1f1f', red: '#b42318', green: '#116329', yellow: '#7d4e00', blue: '#0550ae', magenta: '#7c3aed', cyan: '#0f6674', white: '#5c5c5c', brightBlack: '#6b6b6b', brightRed: '#a40e26', brightGreen: '#0f5323', brightYellow: '#633c01', brightBlue: '#0a3069', brightMagenta: '#6639ba', brightCyan: '#0b4f5a', brightWhite: '#3d3d3d' };
 
 export default function Terminal({ thread: { id, online, folder } }) {
-  const box = useRef(); const term = useRef(); const theme = useStore((s) => s.theme); const [round, setRound] = useState(0); const [over, setOver] = useState('');
-  const colours = () => ({ ...(theme === 'light' ? LIGHT : DARK), background: getComputedStyle(box.current).getPropertyValue('--card').trim() });
-  useEffect(() => { if (term.current) term.current.options.theme = colours(); }, [theme]);
+  const box = useRef(); const term = useRef(); const theme = useStore((s) => s.theme); const skin = useStore((s) => s.skin); const [round, setRound] = useState(0); const [over, setOver] = useState('');
+  const colours = () => { const css = getComputedStyle(box.current); const of = (n) => css.getPropertyValue(n).trim(); const own = of('--ansi').split(/\s+/); return { ...(theme === 'light' ? LIGHT : DARK), ...(own.length === 16 && { ...Object.fromEntries(Object.keys(DARK).slice(3).map((k, i) => [k, own[i]])), foreground: of('--ink'), cursor: of('--accent'), selectionBackground: of('--pick') }), background: of('--card') }; };
+  const even = () => skin ? 4.5 : 1; // palettes are published with tones that are hard to read, xterm shifts those
+  useEffect(() => { if (term.current) { term.current.options.theme = colours(); term.current.options.minimumContrastRatio = even(); } }, [theme, skin]);
   useEffect(() => {
-    const t = term.current = new Xterm({ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 13, lineHeight: 1.25, cursorBlink: !matchMedia('(prefers-reduced-motion: reduce)').matches, scrollback: 5000, macOptionIsMeta: true, theme: colours() }); const fit = new FitAddon(); t.loadAddon(fit); t.open(box.current); fit.fit(); t.focus();
+    const t = term.current = new Xterm({ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 13, lineHeight: 1.25, cursorBlink: !matchMedia('(prefers-reduced-motion: reduce)').matches, scrollback: 5000, macOptionIsMeta: true, minimumContrastRatio: even(), theme: colours() }); const fit = new FitAddon(); t.loadAddon(fit); t.open(box.current); fit.fit(); t.focus();
     const c = new AbortController(); let gone = false; setOver('');
     // Keys go one package at a time, so they arrive in the order you typed them.
     let wait = ''; let size = null; let busy = false; let live = false;

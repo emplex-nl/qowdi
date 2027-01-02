@@ -24,7 +24,7 @@ function Edit({ agent, item, onClose, onSaved }) {
 
 export function Vault({ agent }) {
   const list = useLoad(`agents/${agent.id}/vault`, ['vault']); const [edit, setEdit] = useState(null); const [gone, setGone] = useState(null);
-  return <section className="stack"><h2>Vault</h2><p className="muted small">Logins, cards and keys {agent.name} can use without seeing them. Paying always asks you first.</p>
+  return <section className="stack"><h2>Vault</h2><p className="muted small">Logins, cards and keys {agent.name} can use without seeing them. {agent.pay ? 'It pays without asking: you turned that on under Permissions.' : 'Paying always asks you first.'}</p>
     <Loaded of={list}>{(l) => <>{!!l.length && <ul className="list flat">{l.map((x) => <li key={x.id} className="row"><button type="button" className="item grow" onClick={() => setEdit(x)}><Icon name={ICON[x.kind]} /><span className="tx"><span className="t">{x.name}</span><span className="d">{[x.hint, x.site !== x.name && x.site, x.used && `used ${ago(x.used)}`].filter(Boolean).join(' · ') || 'Not used yet'}</span></span></button><More items={[['edit', 'Change', () => setEdit(x)], ['trash', 'Delete', () => setGone(x)]]} /></li>)}</ul>}
       <div><Btn type="button" onClick={() => setEdit({})}>Add</Btn></div></>}</Loaded>
     {edit && <Edit agent={agent} item={edit.id ? edit : null} onClose={() => setEdit(null)} onSaved={list.reload} />}

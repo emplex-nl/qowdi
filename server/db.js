@@ -8,7 +8,7 @@ const file = join(HOME, 'qowdi.db');
 const sqlite = new DatabaseSync(file);
 chmodSync(file, 0o600);
 sqlite.exec(`
-PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON;
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, aliases TEXT NOT NULL DEFAULT '[]', name TEXT NOT NULL, pw TEXT NOT NULL, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, label TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS api_keys(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, prefix TEXT NOT NULL, hash TEXT UNIQUE NOT NULL, created INTEGER NOT NULL, used INTEGER, revoked INTEGER);
@@ -41,15 +41,21 @@ CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
 // Where a session was started, where its work happens, its project and whether it is pinned. Added later, so older databases get the columns here.
 const has = new Set(sqlite.prepare('PRAGMA table_info(threads)').all().map((c) => c.name));
-for (const c of ['origin', 'device', 'device_id', 'place', 'repo', 'base', 'branch', 'pr', 'project', 'pinned', 'app', 'automation', 'engine', 'session', 'provider']) if (!has.has(c)) sqlite.exec(`ALTER TABLE threads ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
+for (const c of ['origin', 'device', 'device_id', 'place', 'repo', 'base', 'branch', 'pr', 'project', 'pinned', 'app', 'automation', 'engine', 'session', 'provider', 'news', 'model', 'effort']) if (!has.has(c)) sqlite.exec(`ALTER TABLE threads ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
 // A chat or session without an agent belongs to one plain, hidden row, so everything else works the same for it.
 if (!sqlite.prepare('PRAGMA table_info(agents)').all().some((c) => c.name === 'plain')) sqlite.exec('ALTER TABLE agents ADD COLUMN plain INTEGER NOT NULL DEFAULT 0');
 // What an agent keeps an eye on is a schedule that remembers what it saw and the chat it came from. An update can ask for the user.
 const add = (table, columns) => { const there = new Set(sqlite.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)); for (const [c, type] of columns) if (!there.has(c)) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${c} ${type}`); };
 add('schedules', [['kind', "TEXT NOT NULL DEFAULT 'do'"], ['note', "TEXT NOT NULL DEFAULT ''"], ['outcome', "TEXT NOT NULL DEFAULT ''"], ['until', 'INTEGER'], ['origin', "TEXT NOT NULL DEFAULT ''"], ['nights', 'INTEGER NOT NULL DEFAULT 0'], ['fails', 'INTEGER NOT NULL DEFAULT 0']]);
+// An agent can have models of its own, files of its own, and may pay without asking when its owner says so.
+add('agents', [['models', "TEXT NOT NULL DEFAULT '{}'"], ['pay', 'INTEGER NOT NULL DEFAULT 0'], ['made_by', "TEXT NOT NULL DEFAULT ''"]]);
+add('files', [['agent_id', "TEXT NOT NULL DEFAULT ''"]]);
+add('goals', [['home', "TEXT NOT NULL DEFAULT ''"], ['by_whom', "TEXT NOT NULL DEFAULT 'user'"], ['card_id', "TEXT NOT NULL DEFAULT ''"], ['queued', 'INTEGER NOT NULL DEFAULT 0'], ['started', 'INTEGER'], ['finished', 'INTEGER'], ['spent', 'INTEGER NOT NULL DEFAULT 0'], ['steps', 'INTEGER NOT NULL DEFAULT 0'], ['tries', 'INTEGER NOT NULL DEFAULT 0'], ['pay', 'INTEGER NOT NULL DEFAULT 1']]);
 add('feed', [['need', 'INTEGER NOT NULL DEFAULT 0'], ['schedule_id', "TEXT NOT NULL DEFAULT ''"]]);
 // Agents take initiative now. Switched on once for the ones that were there; who turns it off again keeps it off.
 if (!sqlite.prepare("SELECT 1 FROM kv WHERE key='initiative'").get()) { sqlite.prepare('UPDATE agents SET proactive=1,checked=? WHERE plain=0').run(Date.now()); sqlite.exec("INSERT INTO kv(key,value) VALUES('initiative','1')"); }
+// The themes someone chose, for the next device they sign in on.
+add('users', [['look', "TEXT NOT NULL DEFAULT ''"]]);
 sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS one_plain ON agents(user_id) WHERE plain=1');
 
 const cache = new Map();

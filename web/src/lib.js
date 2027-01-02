@@ -1,12 +1,13 @@
 import { toast as ding } from '@yusufceng1z/ding-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { shown, tidy } from './themes.js';
 
 // Talking to the server
 export class ServerError extends Error { constructor(status, message) { super(message); this.status = status; } }
-export async function call(method, path, body, { raw, headers, signal } = {}) {
+export async function call(method, path, body, { raw, headers, signal, keepalive } = {}) {
   let res;
   try {
-    res = await fetch(`/api/${path}`, { method, signal, headers: { ...(window.qowdiApp && { 'X-Client': window.qowdiApp === 'mac' ? 'mac' : 'iphone' }), ...(method !== 'GET' && { 'X-Qowdi': '1' }), ...(body !== undefined && !raw && { 'Content-Type': 'application/json' }), ...headers }, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) });
+    res = await fetch(`/api/${path}`, { method, signal, keepalive, headers: { ...(window.qowdiApp && { 'X-Client': window.qowdiApp === 'mac' ? 'mac' : 'iphone' }), ...(method !== 'GET' && { 'X-Qowdi': '1' }), ...(body !== undefined && !raw && { 'Content-Type': 'application/json' }), ...headers }, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) });
   } catch (e) { if (e.name === 'AbortError') throw e; throw new ServerError(0, 'Qowdi cannot be reached. Check that your computer is on and connected.'); }
   if (!res.ok) {
     const { error } = await res.json().catch(() => ({}));
@@ -23,15 +24,25 @@ export const upload = (file) => post('files', file, { raw: true, headers: { 'X-N
 
 // One small store: who you are, and a passing message
 const makeStore = (state) => { const subs = new Set(); return { get: () => state, set(p) { state = { ...state, ...p }; for (const f of subs) f(); }, sub(f) { subs.add(f); return () => subs.delete(f); } }; };
-export const store = makeStore({ me: undefined, door: '', online: true, menu: false, palette: false, call: null, callSmall: false, folded: localStorage.folded === '1', theme: localStorage.theme === 'light' ? 'light' : 'dark' });
+export const store = makeStore({ me: undefined, door: '', online: true, menu: false, palette: false, call: null, callSmall: false, folded: localStorage.folded === '1', look: tidy({ mode: localStorage.theme, light: localStorage.lightSkin, dark: localStorage.darkSkin }), theme: 'dark', skin: '' });
 export const useStore = (pick) => useSyncExternalStore(store.sub, () => pick(store.get()));
-export const loadMe = async () => { try { store.set({ me: await get('me'), door: '' }); } catch (e) { if (e.status !== 401) throw e; } };
+export const loadMe = async () => { try { const me = await get('me'); if (me.user.look && !localStorage.theme) paint(me.user.look); store.set({ me, door: '' }); } catch (e) { if (e.status !== 401) throw e; } };
 export const tell = (text) => ding.success(text, { duration: 4000 });
 const complain = (text) => ding.error(text, { duration: 7000 });
 export const attempt = async (work, done) => { try { const r = await work(); if (done) tell(done); return r ?? true; } catch (e) { if (e.name !== 'AbortError') complain(e.message); return undefined; } };
 
-// Dark or light: remembered on this device
-export const paint = (theme) => { document.documentElement.dataset.theme = theme; localStorage.theme = theme; for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = theme === 'light' ? '#ffffff' : '#000000'; const bar = document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]'); if (bar) bar.content = theme === 'light' ? 'default' : 'black-translucent'; store.set({ theme }); };
+// The look: light, dark or what the device does, with a theme for each. Remembered on this device, and with your account for the next one.
+const sunny = matchMedia('(prefers-color-scheme: light)'); const roomy = matchMedia('(min-width: 821px)');
+export const paint = (change) => {
+  const look = tidy({ ...store.get().look, ...change }); const theme = shown(look, sunny.matches); const skin = look[theme]; const page = document.documentElement;
+  page.dataset.theme = theme; if (skin) page.dataset.skin = skin; else delete page.dataset.skin;
+  // The bars of a phone and the window of the apps take the colour next to them
+  const bar = skin ? getComputedStyle(page).getPropertyValue(roomy.matches ? '--frame' : '--card').trim() : theme === 'light' ? '#ffffff' : '#000000'; for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = bar; localStorage.bar = bar;
+  const strip = document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]'); if (strip) strip.content = theme === 'light' ? 'default' : 'black-translucent';
+  if (change) { localStorage.theme = look.mode; localStorage.lightSkin = look.light; localStorage.darkSkin = look.dark; } store.set({ look, theme, skin });
+};
+for (const m of [sunny, roomy]) m.addEventListener('change', () => paint());
+let saving; export const choose = (change) => { paint(change); clearTimeout(saving); saving = setTimeout(() => patch('me', { look: store.get().look }).catch(() => { /* this device remembers it anyway */ }), 600); };
 
 // Live updates. The stream rests while the screen is hidden, so notifications can take over.
 const hears = new Map(); let source; let dropped = false;
@@ -47,7 +58,7 @@ export function startEvents() {
   };
   const visible = () => { if (document.hidden) { source?.close(); source = null; dropped = true; } else open(); };
   document.addEventListener('visibilitychange', visible); open();
-  const off = hear('changed', (e) => { if (['agents', 'status', 'feed', 'seen', 'all'].includes(e.what)) loadMe().catch(() => {}); }); const asked = hear('approval', () => loadMe().catch(() => {}));
+  const off = hear('changed', (e) => { if (['agents', 'status', 'computers', 'feed', 'seen', 'all'].includes(e.what)) loadMe().catch(() => {}); }); const asked = hear('approval', () => loadMe().catch(() => {}));
   return () => { document.removeEventListener('visibilitychange', visible); source?.close(); source = null; off(); asked(); };
 }
 export const useHear = (type, fn) => { const latest = useRef(fn); latest.current = fn; useEffect(() => hear(type, (e) => latest.current(e)), [type]); };
@@ -66,7 +77,7 @@ addEventListener('popstate', moved);
 export const last = { chat: '/', code: '/code' };
 // Without an agent the work belongs to the plain assistant
 export const agentOf = (me, id) => !id || id === me.plain.id ? me.plain : me.agents.find((a) => a.id === id);
-export const useMode = () => { const path = useRoute(); const mode = /^\/code(\/|$)/.test(path) ? 'code' : /^\/($|(chat|agent|projects|pictures|watching)(\/|$))/.test(path) ? 'chat' : ''; useEffect(() => { if (!mode) return; localStorage.mode = mode; if (mode === 'code' || /^\/($|chat)/.test(path)) last[mode] = path; }, [path, mode]); return mode || (localStorage.mode === 'code' ? 'code' : 'chat'); };
+export const useMode = () => { const path = useRoute(); const mode = /^\/code(\/|$)/.test(path) ? 'code' : /^\/($|(chat|agent|projects|pictures|tasks|watching|garden|board|calendar)(\/|$))/.test(path) ? 'chat' : ''; useEffect(() => { if (!mode) return; localStorage.mode = mode; if (mode === 'code' || /^\/($|chat)/.test(path)) last[mode] = path; }, [path, mode]); return mode || (localStorage.mode === 'code' ? 'code' : 'chat'); };
 export const go = (to, { replace } = {}) => { if (to === location.pathname + location.search) return; history[replace ? 'replaceState' : 'pushState']({ inside: true }, '', to); moved(); };
 export const back = (to) => { if (history.state?.inside) history.back(); else go(to, { replace: true }); };
 export const useRoute = () => useSyncExternalStore((f) => { routeSubs.add(f); return () => routeSubs.delete(f); }, () => location.pathname);
@@ -81,4 +92,5 @@ export const money = (n) => n ? `$${n < 0.01 ? n.toFixed(5) : n.toFixed(2)}` : '
 export const copy = (text) => attempt(() => navigator.clipboard.writeText(text), 'Copied');
 export const saveFile = (name, text, type = 'text/plain') => { const u = URL.createObjectURL(new Blob([text], { type })); const a = Object.assign(document.createElement('a'), { href: u, download: name }); a.click(); setTimeout(URL.revokeObjectURL, 5000, u); };
 export const wide = (q = '(min-width: 821px)') => matchMedia(q).matches;
-export const file = (id) => `/api/files/${id}`;
+// In the demo a picture made on your device lives in the page itself.
+export const file = (id) => window.qowdiPics?.[id] || `/api/files/${id}`;

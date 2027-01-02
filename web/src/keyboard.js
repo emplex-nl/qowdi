@@ -7,6 +7,8 @@ import { useEffect } from 'react';
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
 const PHONE = /iPhone|iPod/.test(navigator.userAgent);
 const root = document.documentElement;
+// Pinching to zoom works everywhere. Only iOS also zooms in by itself on a field, which this stops; it allows pinching all the same.
+if (IOS) { const m = document.querySelector('meta[name=viewport]'); if (m) m.content = m.content.replace('initial-scale=1,', 'initial-scale=1, maximum-scale=1,'); }
 // On the home screen of an iPhone the app runs under the status bar, but iOS leaves that strip out of the height.
 const tall = () => (PHONE && navigator.standalone && innerWidth === screen.width && screen.height - innerHeight < 80 && inset() > 0 ? screen.height : 0);
 const inset = () => { const e = document.createElement('i'); e.style.cssText = 'position:fixed;visibility:hidden;height:env(safe-area-inset-top)'; document.body.append(e); const h = e.offsetHeight; e.remove(); return h; };

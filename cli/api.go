@@ -252,6 +252,9 @@ func (c *Client) patch(path string, body any) (J, error) {
 	return m, err
 }
 func (c *Client) del(path string) error { _, err := c.do("DELETE", path, nil); return err }
+
+// What you read here is no news in the app any more.
+func (c *Client) seen(id string) { _, _ = c.post("threads/"+id+"/seen", nil) }
 func (c *Client) upload(name string, b []byte) (J, error) {
 	res, err := c.raw(context.Background(), "POST", "/api/files", bytes.NewReader(b), map[string]string{"X-Name": url.PathEscape(name), "Content-Type": "application/octet-stream"})
 	if err != nil {

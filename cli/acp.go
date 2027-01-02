@@ -284,6 +284,7 @@ func (s *acpSession) show(m J, whole bool) {
 		s.ended[id] = true
 		if t := s.turn; t != nil && t.id != 0 && id > t.id {
 			s.turn = nil
+			go s.e.client().seen(s.id)
 			if e := m.S("error"); e != "" {
 				t.done <- fault{-32603, e}
 			} else {

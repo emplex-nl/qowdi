@@ -1,58 +1,64 @@
-// One door to the models. Everything above this file is the same for local models and OpenRouter.
+// One door to the models. Everything above this file is the same for local models, OpenRouter and Venice.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { config, saveConfig, secret } from './config.js';
+import { CLOUDS, cloud, isCloud } from './services.js';
+import { config, saveConfig } from './config.js';
 import { insert, now } from './db.js';
-import { NO_MEMORY, localFetch, localImage } from './engine.js';
+import { NO_MEMORY, localFetch } from './engine.js';
+import { fit, paint, pick, shapeFor } from './paint.js';
+import { localModel, resolve } from './uses.js';
 import { playable, toWav } from './v1/convert.js';
+import { veniceChat, veniceCost, veniceKnows, veniceSound, veniceVoices, voiceKey } from './venice.js';
 
-const OR = process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1';
+const OR = CLOUDS.openrouter.base;
 const fail = (message, status = 502) => Object.assign(new Error(message), { status });
-
-async function remote(path, init) {
-  const key = secret('OPENROUTER_API_KEY');
-  if (!key) throw fail('Add an OpenRouter key in Settings first.', 503);
-  const res = await fetch(OR + path, { ...init, headers: { ...init.headers, Authorization: `Bearer ${key}` } });
-  return { res, release() {} };
-}
+const remote = async (engine, path, init) => ({ res: await cloud(engine, path, init), release() {} });
 export async function errorText(res) {
   const text = await res.text().catch(() => '');
   let message = text;
-  try { const j = JSON.parse(text); message = j.error?.message || j.message || text; } catch { /* plain text */ }
+  try { const j = JSON.parse(text); message = j.error?.message || (typeof j.error === 'string' && j.error) || j.message || text; } catch { /* plain text */ }
   return String(message).slice(0, 400) || `The model answered with ${res.status}`;
 }
 
-// A coding session can have a model of its own choice. Everything inside `withEngine` talks to that one; pictures, speech and the rest follow Settings.
+// A session or agent can have a model of its own. Everything inside `withEngine` talks to that one; pictures, speech and the rest say for which agent they are.
 const chosen = new AsyncLocalStorage();
-export const engineNow = () => chosen.getStore() || config.engine;
-export const withEngine = (engine, work) => chosen.run(engine, work);
+const useNow = () => chosen.getStore() || resolve('chat');
+export const engineNow = () => useNow().engine;
+export const withEngine = (use, work) => chosen.run(use, work);
+export const localNow = () => localModel('chat', useNow());
 
 const EMBED = 'baai/bge-m3'; // for OpenRouter
-export const modelName = (kind, asked) => {
-  if ((kind === 'chat' ? engineNow() : config.engine) === 'local') return config.local[kind]?.name || 'local';
-  return asked && asked.includes('/') ? asked : config.openrouter[kind] || EMBED;
+const useFor = (kind, agent) => kind === 'chat' ? useNow() : kind === 'embedding' ? { engine: config.engine, model: '' } : resolve(kind, { agent });
+export const modelName = (kind, asked, use = useFor(kind)) => {
+  if (use.engine === 'local') return localModel(kind, use)?.name || 'Local model';
+  if (use.engine === 'venice') return asked && veniceKnows(kind, asked) ? asked : use.model || config.venice[kind];
+  return asked && asked.includes('/') ? asked : use.model || config.openrouter[kind] || EMBED;
 };
 export function log(meta, row) {
-  insert('usage', { user_id: meta.userId, key_id: meta.keyId || null, engine: row.kind === 'chat' ? engineNow() : config.engine, created: now(), status: 200, ...row });
+  insert('usage', { user_id: meta.userId, key_id: meta.keyId || null, engine: useFor(row.kind === 'transcription' ? 'transcribe' : row.kind).engine, created: now(), status: 200, ...row });
 }
 
 // The raw OpenAI-style call, used by agents and by /v1.
 export async function rawChat(path, body, signal) {
-  const local = engineNow() === 'local';
+  const engine = engineNow(); const local = engine === 'local';
   const payload = { ...body, model: modelName('chat', body.model) };
   if (local) {
-    const m = config.local.chat;
+    const m = localNow();
     const { think, ...rest } = payload;
     Object.assign(payload, { ...(think ? m?.thinkParams : m?.params), ...rest });
     const kwargs = { ...(think ? m?.thinkTemplate : m?.template), ...body.chat_template_kwargs };
     if (Object.keys(kwargs).length) payload.chat_template_kwargs = kwargs;
+  } else if (engine === 'venice') {
+    if (path === '/chat/completions') await veniceChat(payload, body.think);
   } else if (path === '/chat/completions') {
     if (body.think !== undefined) payload.reasoning = body.think ? { effort: 'medium' } : { enabled: false };
     if (body.stream) payload.usage = { include: true };
   }
   delete payload.think;
   const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal };
-  return { model: payload.model, ...(local ? await localFetch('chat', `/v1${path}`, init) : await remote(path, init)) };
+  return { model: payload.model, ...(local ? await localFetch('chat', `/v1${path}`, init, localNow()) : await remote(engine, path, init)) };
 }
+// What an answer cost. OpenRouter says it; for Venice it follows from the price list when it does not.
+export const spent = (model, usage, engine = engineNow()) => usage.cost || (engine === 'venice' ? veniceCost('chat', model, { input: usage.prompt_tokens, output: usage.completion_tokens, cached: usage.prompt_tokens_details?.cached_tokens }) : 0);
 
 export async function* sse(stream) {
   const decoder = new TextDecoder();
@@ -71,19 +77,19 @@ export async function* sse(stream) {
 const ALOUD = /^The user(?:'s\b| (?:is|was|has|had|wants|wanted|asks|asked|said|says|just|would|greeted|wrote|seems|might|may|did|does|sent|mentioned|needs|speaks|and|now)\b)/; const mayBe = (t) => 'The user'.startsWith(t.slice(0, 8)) && t.length < 24;
 // Stream one model step. onText and onThought get pieces; the result holds the full text and tool calls.
 export async function chat({ messages, tools, mustUse = false, think = false, maxTokens = 4096, model, signal, meta, onText, onThought }) {
-  const began = now(); const local = engineNow() === 'local';
+  const began = now(); let first = 0; const local = engineNow() === 'local';
   const body = { model, messages, think, max_tokens: maxTokens, stream: true, stream_options: { include_usage: true } };
   if (tools?.length) { body.tools = tools; body.tool_choice = mustUse ? 'required' : 'auto'; }
   const { res, release, model: used } = await rawChat('/chat/completions', body, signal);
-  let text = ''; let thought = ''; let usage = {}; let finish = ''; const calls = []; let held = local && !think && config.local.chat?.thinkTemplate ? '' : null; let again = false;
+  let text = ''; let thought = ''; let usage = {}; let finish = ''; const calls = []; let held = local && !think && localNow()?.thinkTemplate ? '' : null; let again = false;
   try {
     if (!res.ok) { const message = await errorText(res); log(meta, { kind: 'chat', model: used, status: res.status, ms: now() - began }); throw fail(message, res.status); }
     for await (const part of sse(res.body)) {
       if (part.error) throw fail(local && /compute error/i.test(part.error.message) ? NO_MEMORY : part.error.message || 'The model stopped with an error.');
-      if (part.usage) usage = part.usage;
+      if (part.usage) usage = part.cost?.usd ? { ...part.usage, cost: part.cost.usd } : part.usage;
       const choice = part.choices?.[0]; const d = choice?.delta;
       if (choice?.finish_reason) finish = choice.finish_reason;
-      if (!d) continue;
+      if (!d) continue; first ||= now();
       const r = d.reasoning_content || d.reasoning;
       if (r) { thought += r; onThought?.(r); }
       if (d.content) {
@@ -100,67 +106,64 @@ export async function chat({ messages, tools, mustUse = false, think = false, ma
     }
   } finally {
     release();
-    if (res.ok) log(meta, { kind: 'chat', model: used, input: usage.prompt_tokens || 0, output: usage.completion_tokens || 0, cost: usage.cost || 0, ms: now() - began });
+    if (res.ok) log(meta, { kind: 'chat', model: used, input: usage.prompt_tokens || 0, output: usage.completion_tokens || 0, cost: spent(used, usage), ms: now() - began });
   }
   if (again) return chat({ messages, tools, mustUse, think: true, maxTokens: maxTokens + 4000, model, signal, meta, onText, onThought });
   if (held) onText?.(held);
-  return { text, thought, finish, usage, calls: calls.filter((c) => c?.name) };
+  return { text, thought, finish, usage, model: used, ms: now() - began, first: (first || now()) - began, calls: calls.filter((c) => c?.name) };
 }
 
-export async function image({ prompt, width = 1024, height = 1024, references = [], model, signal, meta }) {
-  const began = now(); let bytes; let cost = 0;
-  if (config.engine === 'local') bytes = await localImage({ prompt, width, height, references, signal });
-  else {
-    const body = { model: modelName('image', model), prompt, output_format: 'png' };
-    body.aspect_ratio = width === height ? '1:1' : width > height ? '4:3' : '3:4';
-    if (references.length) body.input_references = references.map((r) => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${r.toString('base64')}` } }));
-    const { res } = await remote('/images', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
-    if (!res.ok) throw fail(await errorText(res), res.status);
-    const d = await res.json(); const item = d.data?.[0]; cost = d.usage?.cost || 0;
-    if (item?.b64_json) bytes = Buffer.from(item.b64_json, 'base64');
-    else if (item?.url?.startsWith('https://')) bytes = Buffer.from(await (await fetch(item.url, { signal })).arrayBuffer());
-    else throw fail('No picture came back.');
-  }
-  log(meta, { kind: 'image', model: modelName('image', model), output: 1, cost, ms: now() - began });
+// One picture, straight away. What the studio makes goes through its queue; this is for the api and for portraits.
+export async function image({ prompt, width = 1024, height = 1024, references = [], model, agent, signal, meta }) {
+  const began = now(); const use = useFor('image', agent); const op = references.length ? 'edit' : 'make'; const who = await pick(use.engine, use.engine === 'openrouter' ? modelName('image', model, use) : use.engine === 'venice' && model && veniceKnows('image', model) ? model : use.model, op);
+  const { bytes, cost } = await paint(who, { ...fit(who.can, shapeFor(who.can, width, height)), op, prompt, images: references, local: use.engine === 'local' ? localModel('image', use) : null }, { signal });
+  log(meta, { kind: 'image', engine: use.engine, model: use.engine === 'local' ? who.name : who.can.id, output: 1, cost, ms: now() - began });
   return bytes;
 }
 
-export const voices = () => config.engine === 'local' ? config.local.speech?.voices || [] : config.openrouter.voicesOf === config.openrouter.speech ? config.openrouter.voices || [] : [];
+const usual = (use) => !use.model || use.model === config[use.engine]?.speech;
+export const voices = (agent) => voicesFor(useFor('speech', agent));
+export const voicesFor = (use) => { if (use.engine === 'local') return localModel('speech', use)?.voices || []; if (use.engine === 'venice') return config.voiceLists[voiceKey(use.model || config.venice.speech)] || []; return !usual(use) ? config.voiceLists[use.model] || [] : config.openrouter.voicesOf === config.openrouter.speech ? config.openrouter.voices || [] : []; };
 // Every speech model has its own voices, so the list is fetched again when the model changes.
-export async function loadVoices() {
-  const model = config.openrouter.speech; if (config.openrouter.voicesOf === model) return;
+export async function loadVoices(model = config.openrouter.speech) {
+  const main = model === config.openrouter.speech; if (main ? config.openrouter.voicesOf === model : config.voiceLists[model]) return;
   const r = await fetch(OR + '/models?output_modalities=speech', { signal: AbortSignal.timeout(15_000) }); if (!r.ok) return;
   const list = ((await r.json()).data.find((m) => m.id === model)?.supported_voices || []).filter((v) => typeof v === 'string').slice(0, 200);
-  const english = list.filter((v) => /^(en|gb|us|af|am|bf|bm)[_-]|english|neutral/i.test(v));
-  saveConfig({ openrouter: { voicesOf: model, voices: english.length > 2 ? english : list, voice: !list.length || list.includes(config.openrouter.voice) ? config.openrouter.voice : (english[0] || list[0]) } });
+  const english = list.filter((v) => /^(en|gb|us|af|am|bf|bm)[_-]|english|neutral/i.test(v)); const good = english.length > 2 ? english : list;
+  if (!main) return saveConfig({ voiceLists: { [model]: good } });
+  saveConfig({ openrouter: { voicesOf: model, voices: good, voice: !list.length || list.includes(config.openrouter.voice) ? config.openrouter.voice : (english[0] || list[0]) } });
 }
-export async function speech({ text, voice, speed, format, hint, language, signal, meta }) {
-  const began = now(); const local = config.engine === 'local';
-  const known = voices();
+// For every agent that speaks through the internet with a model of its own
+export const loadAllVoices = (uses) => Promise.all([...[...new Set(uses.filter((u) => u?.engine === 'venice').map((u) => u.model || config.venice.speech))].map((m) => veniceVoices(m).catch(() => {})), ...new Set(uses.filter((u) => u?.engine === 'openrouter').map((u) => u.model || config.openrouter.speech))].map((m) => loadVoices(m).catch(() => {})));
+export async function speech({ text, voice, speed, format, hint, language, agent, signal, meta }) {
+  const began = now(); const use = useFor('speech', agent); const local = use.engine === 'local'; const m = local ? localModel('speech', use) : null;
+  if (use.engine === 'venice') await veniceVoices(use.model || config.venice.speech).catch(() => {}); else if (!local && !usual(use)) await loadVoices(use.model).catch(() => {});
+  const known = voices(agent);
   const v = !known.length || known.includes(voice) ? voice : /^[ab]m_/.test(voice) ? known.find((k) => k === 'Leo') : ''; // a voice of an earlier model
-  const body = { model: modelName('speech'), input: text, voice: v || (local ? config.local.speech?.voice : config.openrouter.voice), response_format: local ? 'wav' : format || 'mp3' };
+  const body = { model: modelName('speech', '', use), input: text, voice: v || (local ? m?.voice : usual(use) ? config[use.engine].voice : known[0]), response_format: local ? 'wav' : format || 'mp3' };
   if (speed) body.speed = speed;
-  if (local && config.local.speech?.python) Object.assign(body, { hint, language }); // a short answer says little about its language; what came before it helps
+  if (m?.python) Object.assign(body, { hint, language }); // a short answer says little about its language; what came before it helps
+  if (use.engine === 'venice') body.response_format = await veniceSound(body.model, body.response_format);
   const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal };
-  const { res } = local ? await localFetch('speech', '/v1/audio/speech', init) : await remote('/audio/speech', init);
+  const { res } = local ? await localFetch('speech', '/v1/audio/speech', init, m) : await remote(use.engine, '/audio/speech', init);
   if (!res.ok) throw fail(await errorText(res), res.status);
   const bytes = Buffer.from(await res.arrayBuffer());
-  log(meta, { kind: 'speech', model: body.model, input: text.length, ms: now() - began });
+  log(meta, { kind: 'speech', engine: use.engine, model: body.model, input: text.length, cost: use.engine === 'venice' ? veniceCost('speech', body.model, { input: text.length }) : 0, ms: now() - began });
   return { bytes, mime: res.headers.get('content-type') || (local ? 'audio/wav' : 'audio/mpeg'), language: res.headers.get('x-language') || '' };
 }
 
 export async function transcribe({ bytes, mime = 'audio/wav', language, signal, meta }) {
-  const began = now(); const form = new FormData();
+  const began = now(); const form = new FormData(); const use = useFor('transcribe'); const local = use.engine === 'local';
   // The local model reads wav, mp3 and flac. A browser records webm or mp4.
-  if (config.engine === 'local' && !playable(bytes)) { bytes = await toWav(bytes); mime = 'audio/wav'; }
+  if (local && !playable(bytes)) { bytes = await toWav(bytes); mime = 'audio/wav'; }
   form.set('file', new Blob([bytes], { type: mime }), `audio.${mime.includes('mpeg') ? 'mp3' : mime.split('/')[1]?.split(';')[0].replace('x-', '') || 'wav'}`);
   form.set('model', modelName('transcribe'));
   if (language) form.set('language', language);
   const init = { method: 'POST', body: form, signal };
-  const { res } = config.engine === 'local' ? await localFetch('transcribe', '/v1/audio/transcriptions', init) : await remote('/audio/transcriptions', init);
+  const { res } = local ? await localFetch('transcribe', '/v1/audio/transcriptions', init, localModel('transcribe', use)) : await remote(use.engine, '/audio/transcriptions', init);
   if (!res.ok) throw fail(await errorText(res), res.status);
-  const { text } = await res.json();
-  log(meta, { kind: 'transcription', model: modelName('transcribe'), input: Math.round(bytes.length / 32000), ms: now() - began });
+  const { text, duration } = await res.json();
+  log(meta, { kind: 'transcription', model: modelName('transcribe'), input: Math.round(bytes.length / 32000), cost: use.engine === 'venice' ? veniceCost('transcribe', modelName('transcribe'), { seconds: duration || bytes.length / 32000 }) : 0, ms: now() - began });
   return String(text || '').trim();
 }
 
@@ -169,9 +172,9 @@ export async function embed({ texts, model, signal, meta }) {
   const began = now(); const local = config.engine === 'local'; const name = modelName('embedding', model); const out = []; let tokens = 0; let cost = 0;
   for (let i = 0; i < texts.length; i += 32) {
     const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: name, input: texts.slice(i, i + 32), encoding_format: 'float' }), signal };
-    const { res } = local ? await localFetch('embedding', '/v1/embeddings', init) : await remote('/embeddings', init);
+    const { res } = local ? await localFetch('embedding', '/v1/embeddings', init) : await remote(config.engine, '/embeddings', init);
     if (!res.ok) { const message = await errorText(res); log(meta, { kind: 'embedding', model: name, status: res.status, ms: now() - began }); throw fail(message, res.status); }
-    const d = await res.json(); tokens += d.usage?.prompt_tokens || 0; cost += d.usage?.cost || 0;
+    const d = await res.json(); tokens += d.usage?.prompt_tokens || 0; cost += d.usage?.cost || (config.engine === 'venice' ? veniceCost('embedding', name, { input: d.usage?.prompt_tokens }) : 0);
     for (const e of d.data.sort((a, b) => a.index - b.index)) out.push(e.embedding);
   }
   log(meta, { kind: 'embedding', model: name, input: tokens, cost, ms: now() - began });

@@ -3,7 +3,7 @@ import { config } from '../config.js';
 import { NO_MEMORY, localFetch } from '../engine.js';
 import { now } from '../db.js';
 import { readCapped, safeFetch } from '../net.js';
-import { errorText, log, rawChat, speech, sse, transcribe } from '../provider.js';
+import { engineNow, errorText, localNow, log, rawChat, speech, spent, sse, transcribe } from '../provider.js';
 import { bytesOf, wordsOf } from './files.js';
 import { bad, cannot, drop, meta, need, num, oid, oneOf, page, problem, put, save, secs, stream, tell, who } from './common.js';
 import { sound } from './convert.js';
@@ -90,12 +90,12 @@ export async function* run(c, body, path = '/chat/completions') {
       if (p.error) { status = 502; bad(/compute error/i.test(p.error.message) ? NO_MEMORY : p.error.message || 'The model stopped with an error.', null, null, 502); }
       const d = p.choices?.[0]?.delta; if (d?.reasoning_content || d?.reasoning) thought++;
       // The local engine does not count thinking on its own. It sends one piece per token, so count those.
-      if (p.usage) { usage = p.usage; if (!usage.completion_tokens_details?.reasoning_tokens) usage.completion_tokens_details = { ...usage.completion_tokens_details, reasoning_tokens: Math.min(thought, usage.completion_tokens || 0) }; yield { usage }; }
+      if (p.usage) { usage = p.cost?.usd ? { ...p.usage, cost: p.cost.usd } : p.usage; if (!usage.completion_tokens_details?.reasoning_tokens) usage.completion_tokens_details = { ...usage.completion_tokens_details, reasoning_tokens: Math.min(thought, usage.completion_tokens || 0) }; yield { usage }; }
       if (p.choices?.[0]) yield p.choices[0];
     }
   } finally {
     release(); if (c.signal?.aborted) status = 499; tell(c, model, usage.prompt_tokens, usage.completion_tokens);
-    log(who(c), { kind: 'chat', model, input: usage.prompt_tokens || 0, output: usage.completion_tokens || 0, cost: usage.cost || 0, status, ms: now() - began });
+    log(who(c), { kind: 'chat', model, input: usage.prompt_tokens || 0, output: usage.completion_tokens || 0, cost: spent(model, usage), status, ms: now() - began });
   }
 }
 // Puts the pieces of one answer together.
@@ -175,7 +175,7 @@ export const chat = {
 };
 // How many tokens a question is. Only the local model can count this without answering it.
 export async function count(c, messages, tools) {
-  if (config.engine !== 'local') cannot('Only a local model can count tokens beforehand.');
+  if (engineNow() !== 'local') cannot('Only a local model can count tokens beforehand.');
   const ask = async (path, body) => { const { res, release } = await localFetch('chat', path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: c.signal }); try { if (!res.ok) bad(await errorText(res)); return await res.json(); } finally { release(); } };
-  const { prompt } = await ask('/apply-template', { messages, ...(tools?.length && { tools }), chat_template_kwargs: config.local.chat?.template }); return (await ask('/tokenize', { content: prompt, add_special: true, parse_special: true })).tokens.length;
+  const { prompt } = await ask('/apply-template', { messages, ...(tools?.length && { tools }), chat_template_kwargs: localNow()?.template }); return (await ask('/tokenize', { content: prompt, add_special: true, parse_special: true })).tokens.length;
 }

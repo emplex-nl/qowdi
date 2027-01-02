@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.9.0, 2 January 2027
+
+**Agents**
+
+- **Long tasks.** An agent can work on something in the background while you do something else. The page that was called Watching is now Tasks, and what waits for you is on top.
+- **Teamwork.** Agents ask each other for help, hand work over and report back. They can also make a new agent, which shows up in the sidebar.
+- **Files per agent.** What an agent made or got from you stays with that agent.
+- **Accounts and mail.** An agent can make an account on a website, keep the password in the vault and read the confirmation mail, once you have connected a mailbox.
+- **Paying.** An agent always asks before it pays. Under its settings you can let it pay without asking; that is off until you turn it on.
+- You see in the sidebar, the tab and the page title who is working, who needs you and who has replied.
+
+**Plugins**, under Settings, each with a switch
+
+- **Board**, a kanban board you share with your agents. You choose the columns and who works in them.
+- **Calendar** with a day, week, month, year and list, for your own events and reminders and for tasks you give to an agent.
+- **Garden**, a small game where your agents walk, work and wave when they need you.
+- **Diagrams** are drawn in the chat, and **Context and details** shows how full a chat is and what an answer took.
+
+**Models**
+
+- **A provider and model for each job**: chat, code, calls, pictures and more, and for each agent if you want.
+- **Local models can be downloaded, switched and removed**, and you see how far a download is.
+- **Live calls.** With OpenRouter you can choose a model that hears and speaks by itself.
+- **Venice** is a new provider, with your own key.
+
+**Pictures** is now a studio: choose the model, shape, number and every other detail it offers, then crop, brush, extend, adjust and compare versions.
+
+**Code**
+
+- A new session starts from one line: cloud or your computer, the project, and who writes the code. A new project asks for its name when you send the first message.
+- Settings show every GitHub repository you can reach.
+
+**Everywhere**
+
+- A link in a chat opens in a browser next to it. The browser of an agent looks the same, and you click and type straight in it.
+- Fifteen themes next to Qowdi's own, seven dark and eight light, such as Tokyo Night, Catppuccin and Material.
+- Chats and sessions open at the last message and stay there when you send something.
+- Projects look better, and a chat with an agent can no longer be renamed or moved to a project.
+- You can zoom in with two fingers.
+- The face in a call shows calmly what is going on, and the page about Qowdi moves with you while you read.
+
 ## 0.3.0, 2 January 2027
 
 - **Choose who writes the code, per session.** A new code session starts with Claude, Codex, OpenCode, OpenRouter or your local models, each with its logo. Then you choose whether it runs on your computer or on the server. What is not installed is grey and says how to get it. In the terminal: `qowdi code --with codex`.

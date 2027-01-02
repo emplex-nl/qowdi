@@ -60,8 +60,8 @@ async function page({ req, res }, path, start, folder = WEB) {
 }
 // The demo is only files: nobody is signed in there, and no address reaches the app itself.
 async function demo(c) {
-  const { res } = c; const path = c.url.pathname; const made = /^\/api\/(files|previews)\/([\w-]+)$/.exec(path);
-  if (made) { if (made[1] === 'previews') { res.setHeader('X-Frame-Options', 'SAMEORIGIN'); res.setHeader('Content-Security-Policy', LOOSE); } return page(c, made[1] === 'files' ? `/demo/files/${made[2]}.jpg` : `/demo/${made[2]}.html`); }
+  const { res } = c; const path = c.url.pathname; const made = /^\/api\/(files|previews|studio\/thumb)\/([\w-]+)$/.exec(path);
+  if (made) { if (made[1] === 'previews') { res.setHeader('X-Frame-Options', 'SAMEORIGIN'); res.setHeader('Content-Security-Policy', LOOSE); } return page(c, made[1] !== 'previews' ? `/demo/files/${made[2]}.jpg` : `/demo/${made[2]}.html`); }
   if (/^\/(api|v1)\//.test(path)) fail(404, 'The demo has no server.');
   if (path.startsWith('/demo/')) { res.setHeader('X-Frame-Options', 'SAMEORIGIN'); res.setHeader('Content-Security-Policy', SAFE['Content-Security-Policy'].replace("frame-ancestors 'none'", "frame-ancestors 'self'")); }
   return page(c, path === '/index.html' ? '/demo.html' : path, 'demo.html');

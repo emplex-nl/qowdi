@@ -13,7 +13,7 @@ export const isPng = (b) => head(b, 1, 'PNG');
 export const pngSize = (b) => isPng(b) ? [b.readUInt32BE(16), b.readUInt32BE(20)] : null;
 
 // Files go in by name in a folder of their own. The protocol list keeps a strange file from opening anything else.
-async function ffmpeg(inputs, args, out, { read = true } = {}) {
+export async function ffmpeg(inputs, args, out, { read = true } = {}) {
   const bin = which('ffmpeg'); if (!bin) fail(400, 'This format needs ffmpeg on the server. On a Mac: brew install ffmpeg');
   const work = await mkdtemp(join(tmpdir(), 'qowdi-media-'));
   try {

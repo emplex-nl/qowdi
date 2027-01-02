@@ -4,24 +4,33 @@
 //   edit  - changes files in a project, or acts on a website; asks unless the agent is trusted with it
 //   always - spends the user's money; asks every time, whatever was agreed before
 //   ask   - reaches this computer or the outside world; asks every time, except in "full access"
-import { readFile } from 'node:fs/promises';
 import { all, get, id, insert, now, parse, run } from './db.js';
+import { accountTools } from './accounts.js';
 import { appOf, faultsOf, start, stop } from './apps.js';
 import { act, browserInstalled, label, paying, placeOf, site } from './browser.js';
+import { readUserTab, userTab } from './tabs.js';
 import { look } from './check.js';
 import { config, dir } from './config.js';
 import { emit } from './bus.js';
 import { hands } from './devices.js';
 import { textOf } from './documents.js';
-import { fileOf, saveFile } from './files.js';
+import { saveFile } from './files.js';
+import { fileFor, fileTools } from './agentfiles.js';
+import { makerTools, mayMake } from './agents.js';
+import { boardTools } from './board.js';
+import { ownFreedom, teamTools } from './team.js';
+import { hasPlugin } from './plugins.js';
 import * as mail from './mail.js';
 import { callTool, slug } from './mcp.js';
 import { readCapped, safeFetch } from './net.js';
 import { appleScript } from './shell.js';
 import { describe } from './schedule.js';
 import { cardOf, plan, stopItem } from './watching.js';
-import { image } from './provider.js';
-import { fieldsOf, fits, itemOf, newLogin, put, siteOf, values } from './vault.js';
+import { make } from './studio.js';
+import { calendarTools } from './calendar.js';
+import { able } from './uses.js';
+import { fieldsOf, fits, itemOf, put, values } from './vault.js';
+import { taskTools } from './tasks.js';
 
 const S = (description, extra) => ({ type: 'string', description, ...extra });
 const N = (description) => ({ type: 'integer', description });
@@ -79,22 +88,24 @@ export const TOOLS = {
     run: async (c, a) => outside(await search(String(a.query).slice(0, 300))) },
   web_read: { access: 'read', about: 'Read one web page as plain text. The first choice for reading a page.', schema: schema({ url: S('Full address') }), title: (a) => `Read ${short(a.url)}`,
     async run(c, a) { const r = await safeFetch(a.url, { headers: { 'User-Agent': UA, Accept: 'text/html,text/plain,application/json' } }); if ([401, 402, 403, 429].includes(r.status)) throw new Error('This site does not let agents read it. Use the search result or another site.'); if (!r.ok) throw new Error(`The page answered with ${r.status}.`); const t = (await readCapped(r)).toString(); return outside(((r.headers.get('content-type') || '').includes('html') ? plain(t) : t).slice(0, 14_000)); } },
-  read_attachment: { access: 'read', about: 'Read more of a long file the user attached, or find words in it. Returns up to 14000 characters.', schema: schema({ file_id: S('The file id'), from: N('Start at this character'), find: S('Or: words to look for') }, ['file_id']), title: (a, c) => `Read ${short(fileOf(c.agent.user_id, a.file_id)?.name || 'a file')}`,
+  read_attachment: { access: 'read', about: 'Read more of a long file the user attached, or find words in it. Returns up to 14000 characters.', schema: schema({ file_id: S('The file id'), from: N('Start at this character'), find: S('Or: words to look for') }, ['file_id']), title: (a, c) => `Read ${short(fileFor(c.agent, a.file_id)?.name || 'a file')}`,
     async run(c, a) {
-      const f = fileOf(c.agent.user_id, a.file_id); if (!f) throw new Error('There is no such file.'); const t = await textOf(f); if (!t) throw new Error('This file has no text that can be read.');
+      const f = fileFor(c.agent, a.file_id); if (!f) throw new Error('There is no such file.'); const t = await textOf(f); if (!t) throw new Error('This file has no text that can be read.');
       if (a.find) { const low = t.toLowerCase(); const q = String(a.find).toLowerCase(); const out = []; for (let i = low.indexOf(q); q && i >= 0 && out.length < 12; i = low.indexOf(q, i + 600)) out.push(`At ${i}: …${t.slice(Math.max(0, i - 300), i + 700)}…`); return outside(out.join('\n\n') || 'Nothing found.'); }
       const at = Math.max(0, Math.floor(Number(a.from) || 0)); return outside(`Characters ${at} to ${Math.min(t.length, at + 14_000)} of ${t.length}:\n${t.slice(at, at + 14_000)}`);
     } },
   browser_open: { access: 'read', about: 'Open a page in your own browser. The user can watch. Returns text and numbered controls.', schema: schema({ url: S('Address') }), title: (a) => `Opened ${short(a.url)}`, run: async (c, a) => outside(await act.open(c.agent, a)) },
   browser_read: { access: 'read', about: 'Read the page that is open in your browser again.', schema: schema({}), title: () => 'Read the open page', run: async (c) => outside(await act.read(c.agent)) },
+  browser_user_tab: { access: 'always', about: 'Look at the page the user opened themselves in the browser panel next to this chat. Only when the user asks about that page. They confirm it each time.', schema: schema({}), title: (a, c) => { const t = userTab(c.agent); return t ? `Look at your tab “${short(t.title || t.url, 60)}”` : 'Look at your tab'; }, still: async (a, c) => { const t = userTab(c.agent); return t ? `${t.id} ${t.url}` : ''; }, detail: (a, c) => ({ note: userTab(c.agent)?.url || '' }),
+    async run(c) { const t = userTab(c.agent); if (!t) throw new Error('The user has no page open.'); return outside(await readUserTab(c.agent, t.id)); } },
   browser_scroll: { access: 'read', about: 'Scroll the open page.', schema: schema({ down: { type: 'boolean', description: 'false scrolls up' } }), title: () => 'Scrolled', run: async (c, a) => outside(await act.scroll(c.agent, a)) },
   browser_click: { access: 'edit', about: 'Click a numbered control on the open page.', schema: schema({ ref: N('Control number'), purpose: S('Why, in a few words') }), title: async (a, c) => `Click “${await label(c.agent, a.ref) || a.ref}” on ${await site(c.agent) || 'the page'}`, still: onPage, always: (c) => paying(c.agent), scope: async (c) => `browser@${await site(c.agent)}`, run: async (c, a) => outside(await act.click(c.agent, a)) },
   browser_type: { access: 'edit', about: 'Fill a numbered field on the open page. Never type passwords or card numbers; use vault_fill for those.', schema: schema({ ref: N('Control number'), text: S('Text, or the option to pick'), submit: { type: 'boolean', description: 'Press Enter afterwards' } }, ['ref', 'text']), title: async (a, c) => `Type “${short(a.text, 60)}” on ${await site(c.agent) || 'the page'}${a.submit ? ' and send it' : ''}`, still: onPage, always: (c) => paying(c.agent), scope: async (c) => `browser@${await site(c.agent)}`, run: async (c, a) => outside(await act.type(c.agent, a)) },
-  vault_fill: { access: 'edit', vault: 'browser', about: 'Fill fields on the open page with an entry from your vault, for a sign-in or a payment. You never see the values. Read the page first for the control numbers.', schema: schema({ id: S('Vault id'), fields: { type: 'array', items: { type: 'object', properties: { ref: N('Control number'), field: S('Which value', { enum: ['username', 'password', 'code', 'holder', 'number', 'expiry', 'month', 'year', 'cvc', 'value'] }) }, required: ['ref', 'field'] } }, purpose: S('For a card: what is bought, from whom and the total price'), submit: { type: 'boolean', description: 'Press Enter afterwards' } }, ['id', 'fields']),
+  vault_fill: { access: 'edit', vault: true, about: 'Fill fields on the open page with an entry from your vault, for a sign-in or a payment. You never see the values. Read the page first for the control numbers.', schema: schema({ id: S('Vault id'), fields: { type: 'array', items: { type: 'object', properties: { ref: N('Control number'), field: S('Which value', { enum: ['username', 'password', 'code', 'old_password', 'holder', 'number', 'expiry', 'month', 'year', 'cvc', 'value'] }) }, required: ['ref', 'field'] } }, purpose: S('For a card: what is bought, from whom and the total price'), submit: { type: 'boolean', description: 'Press Enter afterwards' } }, ['id', 'fields']),
     async title(a, c) { const r = itemOf(c.agent, a.id); return r.kind === 'card' ? `Pay with ${r.name} ${r.hint} on ${await site(c.agent)}` : `Use “${short(r.name, 40)}” on ${await site(c.agent) || 'the page'}`; },
     still: async (a, c) => JSON.stringify(await Promise.all([site(c.agent), ...wanted(a).flatMap((f) => [placeOf(c.agent, f.ref), label(c.agent, f.ref)])])),
     always: (c, a) => itemOf(c.agent, a.id).kind === 'card', scope: async (c, a) => `vault@${String(a.id)}@${await site(c.agent)}`,
-    async detail(a, c) { const r = itemOf(c.agent, a.id); if (r.kind === 'card' && !String(a.purpose || '').trim()) throw new Error('Say in purpose what is bought, from whom and the total price.'); const to = [...new Set(await Promise.all(wanted(a).map((f) => placeOf(c.agent, f.ref))))].filter(Boolean); return { note: `${a.purpose ? `${short(a.purpose, 300)}. ` : ''}Fills in ${wanted(a).map((f) => f.field === 'cvc' ? 'security code' : f.field).join(', ')} at ${to.join(' and ') || 'the page'}.` }; },
+    async detail(a, c) { const r = itemOf(c.agent, a.id); if (r.kind === 'card' && !String(a.purpose || '').trim()) throw new Error('Say in purpose what is bought, from whom and the total price.'); const to = [...new Set(await Promise.all(wanted(a).map((f) => placeOf(c.agent, f.ref))))].filter(Boolean); return { note: `${a.purpose ? `${short(a.purpose, 300)}. ` : ''}Fills in ${wanted(a).map((f) => f.field === 'cvc' ? 'security code' : f.field.replace('_', ' ')).join(', ')} at ${to.join(' and ') || 'the page'}.` }; },
     async run(c, a) { const r = itemOf(c.agent, a.id); const list = wanted(a); const can = fieldsOf(r); for (const f of list) if (!can.includes(f.field)) throw new Error(`This entry has ${can.join(', ')}, not "${f.field}".`); const v = values(r); for (const f of list) if (!v[f.field]) throw new Error(`The ${f.field === 'cvc' ? 'security code' : f.field} is not in this entry. Ask the user to add it, or to fill it in themselves in the browser panel.`);
       return outside(await act.fill(c.agent, list.map((f) => ({ ...f, value: v[f.field] })), { allowed: (h) => r.kind === 'card' || fits(h, r.site), submit: a.submit === true, card: r.kind === 'card' })); } },
   vault_request: { access: 'edit', vault: 'site', about: 'Call the API of a service with a login or secret from your vault. Write {{value}} where the secret goes, for a login {{username}}, {{password}} or {{basic}}. Example header: Authorization: Bearer {{value}}.', schema: schema({ id: S('Vault id'), url: S('Full https address, on the site of the entry'), method: S('Method', { enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }), headers: { type: 'object', additionalProperties: { type: 'string' } }, body: S('Text or JSON to send') }, ['id', 'url']),
@@ -107,12 +118,12 @@ export const TOOLS = {
       const res = await safeFetch(url, { method: a.method || 'GET', headers, stay: true, signal: c.signal, ...(text && { body: put(text, v, json ? (x) => JSON.stringify(x).slice(1, -1) : undefined) }) }, true);
       return outside(`Status ${res.status}\n\n${(await readCapped(res)).toString().slice(0, 14_000)}`);
     } },
-  vault_new_login: { access: 'safe', vault: true, about: 'For a new account you are making: thinks up a strong password and keeps it in your vault. Then fill it in with vault_fill.', schema: schema({ site: S('The site'), username: S('Username or email address of the account') }), title: (a) => `Made a login for ${short(siteOf(a.site), 60)}`, run(c, a) { const r = newLogin(c.agent, a); return `Saved as [${r.id}] for ${r.site}, username ${r.hint}.`; } },
+  ...accountTools(),
   make_image: { access: 'safe', about: 'Make a picture from a description, or change a picture from this chat by giving its file id.', schema: schema({ prompt: S('A full visual description'), shape: S('Picture shape', { enum: ['square', 'wide', 'tall'] }), edit_file_id: S('File id of a picture to change') }, ['prompt']), title: (a) => `Made a picture: ${short(a.prompt, 60)}`,
     async run(c, a) {
       const [width, height] = a.shape === 'wide' ? [1152, 864] : a.shape === 'tall' ? [864, 1152] : [1024, 1024];
-      const references = []; if (a.edit_file_id) { const f = fileOf(c.agent.user_id, a.edit_file_id); if (!f?.mime.startsWith('image/')) throw new Error('That picture was not found.'); references.push(await readFile(f.path)); }
-      const file = await saveFile(c.agent.user_id, { name: `${short(a.prompt, 40).replace(/[^\w -]/g, '')}.png`, bytes: await image({ prompt: a.prompt, width, height, references, signal: c.signal, meta: c.meta }), source: 'made', prompt: a.prompt });
+      if (a.edit_file_id && !fileFor(c.agent, a.edit_file_id)?.mime.startsWith('image/')) throw new Error('That picture was not found.');
+      const file = await make(c.agent.user_id, { prompt: a.prompt, ...(a.edit_file_id && { sources: [a.edit_file_id], parent: a.edit_file_id }) }, { agent: c.agent, signal: c.signal, width, height });
       c.attach(file); return `Done. The picture is already on the user's screen (file id ${file.id}). Now answer with one short, ordinary sentence about it, without a link, code or JSON.`;
     } },
   mail_list: { access: 'read', mail: true, about: 'List the newest mail in your mailbox, or search it.', schema: schema({ search: S('Words to look for, also in the text'), mailbox: S('Which of your addresses. Leave out for the first') }, []), title: (a) => a.search ? `Searched mail for ${short(a.search, 60)}` : 'Looked at the mail', run: async (c, a) => outside(await mail.list(c, a)) },
@@ -128,7 +139,7 @@ export const TOOLS = {
   plan_later: { access: 'safe', about: 'Remind the user, or do something, at a time or on repeat. The prompt is what you will be told at that time. To check whether something changed, use watch.', schema: schema({ title: S('Short name, in the user\'s language'), prompt: S('Full instruction to yourself'), ...WHEN, replaces: S('Id of an entry this changes') }, ['title', 'prompt']), title: (a) => `Planned “${short(a.title)}”`,
     run(c, a) { const { item, same } = plan(c.agent, a, 'do', c.home || c.thread.id); if (same) return `This is already planned: [${same.id}] ${same.title}, ${describe(parse(same.rule))}. Use replaces to change it.`; c.card(cardOf(item)); return `Planned [${item.id}]: ${describe(parse(item.rule))}. First time ${new Date(item.next).toLocaleString('en-GB')}.`; } },
   stop_watching: { access: 'safe', about: 'Stop something you keep an eye on or planned, by its id from your list.', schema: schema({ id: S('Id') }), title: (a, c) => { const s = get('SELECT title FROM schedules WHERE id=? AND agent_id=?', String(a.id), c.agent.id); return s ? `Stopped “${short(s.title)}”` : 'Stopped watching'; }, run(c, a) { const s = stopItem(c.agent, a.id); return s ? `Stopped: ${s.title}.` : 'Nothing has that id.'; } },
-  start_goal: { access: 'safe', about: 'Work on something bigger in the background while the chat goes on. The user is told when it is done.', schema: schema({ title: S('Short name'), task: S('Everything you need to know to finish it without asking') }), title: (a) => `Started “${short(a.title)}” in the background`, run: (c, a) => { c.startGoal(c.agent, short(a.title), String(a.task)); return 'Started. It runs on its own; do not wait for it.'; } },
+  ...calendarTools(outside),
   ask_teammate: { access: 'safe', about: 'Give a question or small task to another agent of the user and get the answer back.', schema: schema({ name: S('Agent name'), task: S('A message that stands on its own') }), title: (a) => `Asked ${short(a.name, 40)}`, run: (c, a) => c.askTeammate(a.name, a.task) },
   use_skill: { access: 'read', about: 'Load the full instructions of a skill from your list.', schema: schema({ name: S('Skill name') }), title: (a) => `Used the skill “${short(a.name)}”`, run(c, a) { return get('SELECT instructions FROM skills WHERE user_id=? AND name=?', c.agent.user_id, String(a.name))?.instructions || 'No skill has that name.'; } },
   list_files: { access: 'read', about: 'List files in the work folder.', schema: schema({ path: S('Folder, . for all') }, []), title: (a) => `Listed ${short(a.path || 'files')}`, run: async (c, a) => (await c.on.list({ path: a.path })).join('\n') || 'The folder is empty.' },
@@ -167,15 +178,20 @@ async function report(app, path, signal) {
 // The user sees every line that is about to change, so a change has to fit on the screen.
 function whole(t) { if (String(t).length > 200_000) throw new Error('That change is too large to show to the user. Make it in smaller parts.'); }
 
-const CODE = new Set(['web_search', 'web_read', 'browser_open', 'browser_read', 'browser_scroll', 'browser_click', 'browser_type', 'vault_fill', 'vault_request', 'vault_new_login', 'use_skill', 'ask_teammate', 'remember', 'read_attachment', 'list_files', 'read_file', 'search_files', 'find_files', 'plan_steps', 'write_file', 'edit_file', 'run_command', 'start_app', 'check_app', 'app_log', 'stop_app']);
+const CODE = new Set(['web_search', 'web_read', 'browser_open', 'browser_read', 'browser_user_tab', 'browser_scroll', 'browser_click', 'browser_type', 'vault_fill', 'vault_request', 'vault_new_login', 'vault_save_from_page', 'vault_new_secret', 'vault_new_password', 'vault_delete', 'user_step', 'use_skill', 'ask_teammate', 'remember', 'read_attachment', 'list_files', 'read_file', 'search_files', 'find_files', 'plan_steps', 'write_file', 'edit_file', 'run_command', 'start_app', 'check_app', 'app_log', 'stop_app']);
 export function toolsFor({ agent, thread, depth }) {
   const kept = new Set(agent.plain ? [] : all('SELECT DISTINCT kind FROM vault WHERE agent_id=?', agent.id).map((r) => r.kind));
-  const list = Object.entries(TOOLS).filter(([name, t]) =>
-    (!t.mac || process.platform === 'darwin') && (!name.startsWith('browser_') || (browserInstalled() && !(agent.plain && thread.kind === 'chat')))
-    && (thread.kind === 'code' ? CODE.has(name) : !/^(start|stop|check)_app$|^app_log$|^plan_steps$/.test(name)) && (!depth || !['ask_teammate', 'start_goal', 'watch', 'plan_later', 'stop_watching'].includes(name))
-    && (!t.vault || (!agent.plain && (t.vault === 'site' ? kept.has('login') || kept.has('secret') : browserInstalled() && (t.vault === true || kept.size))))
-    && (!t.mail || (!agent.plain && mail.hasMail(agent)))
-    && (name !== 'make_image' || config.engine === 'openrouter' || config.local.image?.model)
+  const list = Object.entries({ ...TOOLS, ...taskTools, ...fileTools, ...makerTools, ...boardTools, ...teamTools }).filter(([name, t]) =>
+    (!t.mac || process.platform === 'darwin') && (!name.startsWith('browser_') || (browserInstalled() && !(agent.plain && thread.kind === 'chat') && (name !== 'browser_user_tab' || userTab(agent))))
+    && (thread.kind === 'code' ? CODE.has(name) : !/^(start|stop|check)_app$|^app_log$/.test(name) && (name !== 'plan_steps' || thread.kind === 'goal')) && (!depth || !['ask_teammate', 'watch', 'plan_later', 'stop_watching'].includes(name)) && !(name === 'user_step' && (depth || thread.origin?.startsWith('mail'))) && !(name === 'plan_later' && thread.kind === 'goal' && !ownFreedom(thread, agent))
+    && (!t.team || (!depth && thread.kind !== 'code' && thread.origin !== 'mail-open'))
+    && (!t.board || (!depth && thread.kind !== 'code' && hasPlugin(agent.user_id, 'board')))
+    && (!t.own || (!agent.plain && thread.kind !== 'code')) && (!t.maker || (!depth && mayMake(agent, thread)))
+    && (!t.task || (!depth && ['chat', 'plan'].includes(thread.kind)))
+    && (!t.vault || (!agent.plain && (t.vault === 'kept' ? kept.size > 0 : t.vault === 'login' ? kept.has('login') : t.vault === 'site' ? kept.has('login') || kept.has('secret') : browserInstalled())))
+    && (!t.mail || (!agent.plain && mail.hasMail(agent) && (name !== 'mail_wait' || thread.origin !== 'mail-open')))
+    && (!t.plugin || (!depth && thread.origin !== 'mail-open' && hasPlugin(agent.user_id, t.plugin)))
+    && (name !== 'make_image' || able('image', agent))
     && (name !== 'use_skill' || get('SELECT 1 FROM skills WHERE user_id=? LIMIT 1', agent.user_id))).map(([name, t]) => ({ name, ...t }));
   for (const row of all('SELECT * FROM connectors WHERE user_id=? AND enabled=1', agent.user_id)) for (const t of parse(row.tools, [])) {
     list.push({ name: `${slug(row.name)}__${t.name}`.replace(/[^\w-]/g, '_').slice(0, 64), access: t.read && row.free ? 'read' : 'ask', ...(t.read && { scope: () => `app@${row.id}:${t.name}` }), about: `${row.name}: ${t.description}`, schema: t.schema, title: () => `${row.name}: ${t.name.replaceAll('_', ' ')}`, detail: (a) => ({ code: JSON.stringify(a, null, 2) }), run: async (c, a) => outside(await callTool(row, t.name, a)) });

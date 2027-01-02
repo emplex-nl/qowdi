@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ago, attempt, del, go, patch, post, tell, useLoad, when } from './lib.js';
 import { Area, Btn, Choose, Do, Field, Form, Icon, Loaded, More, Nothing, Page, Sheet, Sure, Tick } from './ui.jsx';
-import { fresh, minuteOf, When } from './Watching.jsx';
+import { fresh, minuteOf, When } from './Tasks.jsx';
 
 const STARTS = [['time', 'At set times'], ['push', 'A push'], ['pull', 'A new pull request'], ['issue', 'A new issue'], ['checks', 'Failed checks'], ['release', 'A new release']];
 const IDEAS = [

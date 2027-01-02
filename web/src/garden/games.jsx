@@ -1,0 +1,55 @@
+// Three small games from the chest, and reeling in a fish. They stop by themselves when you close them.
+import { useEffect, useRef, useState } from 'react';
+import { Btn, Sheet } from '../ui.jsx';
+import { item } from './items.js';
+import { gamePaid } from './rules.js';
+import { Coins, Pic } from './panels.jsx';
+
+// Hold to push the mark up, let go and it sinks. Keep it on the fish until the bar is full.
+export function Reel({ rare, rod, calm, onEnd }) {
+  const mark = useRef(null), fish = useRef(null), bar = useRef(null), held = useRef(false), end = useRef(onEnd); end.current = onEnd;
+  useEffect(() => { let raf = 0, last = performance.now(), x = .3, v = 0, f = .5, to = .5, next = 0, full = .35, over = false; const wide = .26 + (rod ? .1 : 0) + (calm ? .15 : 0); const hard = (.55 + rare * .22) * (calm ? .4 : 1);
+    const down = (e) => { if ([' ', 'Enter', 'ArrowRight'].includes(e.key)) { e.preventDefault(); held.current = true; } }, up = () => { held.current = false; }; const done = (ok) => { if (!over) { over = true; end.current(ok); } }; const esc = (e) => { if (e.key === 'Escape') done(false); else down(e); };
+    const loop = (t) => { const dt = Math.min(.05, (t - last) / 1000); last = t; v += (held.current ? 2.5 : -2) * dt; v *= 1 - 1.6 * dt; x += v * dt; if (x < 0) { x = 0; v = Math.max(0, -v * .3); } if (x > 1 - wide) { x = 1 - wide; v = Math.min(0, -v * .3); } if (t > next) { next = t + 700 + Math.random() * 1300 / hard; to = .06 + Math.random() * .88; } f += Math.max(-hard * dt, Math.min(hard * dt, (to - f) * 3 * dt)); const on = f > x && f < x + wide; full += (on ? .24 : -.11) * dt; mark.current.style.left = `${x * 100}%`; mark.current.style.width = `${wide * 100}%`; mark.current.dataset.on = on; fish.current.style.left = `${f * 100}%`; bar.current.style.width = `${Math.max(0, full) * 100}%`; if (full >= 1) return done(true); if (full <= 0) return done(false); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop);
+    window.addEventListener('keydown', esc); window.addEventListener('keyup', up); window.addEventListener('pointerup', up); window.addEventListener('blur', up); return () => { over = true; cancelAnimationFrame(raf); window.removeEventListener('keydown', esc); window.removeEventListener('keyup', up); window.removeEventListener('pointerup', up); window.removeEventListener('blur', up); }; }, [rare, rod, calm]);
+  return <div className="greel" role="group" aria-label="Reeling in" onPointerDown={(e) => { e.preventDefault(); held.current = true; }}><p>Hold to pull, let go to give line</p><div className="gtrack"><i ref={mark} className="gmark" /><i ref={fish} className="gfish"><Pic id="roach" size={27} /></i></div><div className="gfull"><i ref={bar} /></div></div>;
+}
+
+const SCORE = { song: 'Lantern song', catch: 'Apple catch', pairs: 'Seed pairs' };
+export function Games({ s, act, sound, onClose, calm }) {
+  const [game, setGame] = useState(''); const [end, setEnd] = useState(null); const left = (id) => Math.max(0, 3 - (s.day.games?.[id] || 0)); const done = (id) => (text, coins) => { const r = act((d) => gamePaid(d, id, coins, Date.now())); sound.play('good'); setEnd({ text, coins: r.coins || 0 }); };
+  const G = { song: Song, catch: Catch, pairs: Pairs }[game];
+  return <Sheet title={game ? SCORE[game] : 'The games chest'} onClose={onClose} width={460}>
+    {!game && <><ul className="list">{[['song', 'lamp', 'Listen, look, and light the lanterns in the same order.'], ['catch', 'apple', 'Catch what falls from the tree in half a minute.'], ['pairs', 'seeds', 'Turn two cards and find what belongs together.']].map(([id, pic, text]) => <li key={id} className="row gline"><Pic id={pic} /><span className="grow"><strong>{SCORE[id]}</strong><small className="muted">{text}</small></span><Btn type="button" aria-label={`Play ${SCORE[id]}`} onClick={() => { setEnd(null); setGame(id); }}>Play</Btn></li>)}</ul><p className="muted">Each game pays coins three times a day. After that it is just for fun.</p></>}
+    {game && !end && <G sound={sound} calm={calm} done={done(game)} />}
+    {end && <div className="gend"><p>{end.text}</p>{end.coins > 0 ? <Coins n={`+${end.coins}`} /> : <p className="muted">Just for fun this time.</p>}<div className="ends"><Btn type="button" onClick={() => { setGame(''); setEnd(null); }}>Other games</Btn><Btn main type="button" onClick={() => setEnd(null)}>{left(game) ? 'Play again' : 'Again, for fun'}</Btn></div></div>}
+  </Sheet>;
+}
+
+const LANTERNS = ['First', 'Second', 'Third', 'Fourth'];
+function Song({ sound, done }) {
+  const [on, setOn] = useState(-1); const [turn, setTurn] = useState(false); const [round, setRound] = useState(1); const song = useRef([]), at = useRef(0), timers = useRef([]); const later = (f, ms) => timers.current.push(setTimeout(f, ms));
+  const show = () => { setTurn(false); at.current = 0; song.current.push(Math.floor(Math.random() * 4)); const beat = Math.max(330, 620 - song.current.length * 30); song.current.forEach((n, i) => { later(() => { setOn(n); sound.note(n); }, 600 + i * beat); later(() => setOn(-1), 600 + i * beat + beat * .68); }); later(() => setTurn(true), 600 + song.current.length * beat); };
+  useEffect(() => { song.current = []; show(); const t = timers.current; return () => { t.forEach(clearTimeout); t.length = 0; }; }, []);
+  const press = (n) => { if (!turn) return; setOn(n); sound.note(n); later(() => setOn((o) => o === n ? -1 : o), 200); if (song.current[at.current] !== n) { const r = song.current.length - 1; setTurn(false); later(() => done(r ? `You remembered ${r} in a row.` : 'So close. Listen once more.', r * 4), 500); return; } if (++at.current === song.current.length) { if (song.current.length >= 10) return later(() => done('All ten. What a memory!', 40), 400); setRound(song.current.length + 1); setTurn(false); later(show, 500); } };
+  return <div className="gsong"><p role="status">{turn ? 'Your turn' : 'Look and listen'}, round {round}</p><div>{LANTERNS.map((l, i) => <button key={l} type="button" aria-label={`${l} lantern`} aria-disabled={!turn} data-on={on === i} onClick={() => press(i)}><Pic id="lamp" size={54} /><span>{i + 1}</span></button>)}</div></div>;
+}
+
+const FALL = ['apple', 'pear', 'plum', 'cherry'];
+function Catch({ sound, done, calm }) {
+  const ref = useRef(null); const [left, setLeft] = useState(30); const [score, setScore] = useState(0);
+  useEffect(() => { const c = ref.current, g = c.getContext('2d'); const W = c.width, H = c.height; let raf = 0, last = performance.now(), time = 30, x = W / 2, to = W / 2, n = 0, key = 0, next = 0, things = [], shown = 30; const basket = item('basket'); const clouds = [[24, 38], [118, 30], [70, 76], [162, 88]];
+    const where = (e) => { const b = c.getBoundingClientRect(); to = (e.clientX - b.left) / b.width * W; key = 0; }; const down = (e) => { if (e.key === 'ArrowLeft' || e.key === 'a') key = -1; else if (e.key === 'ArrowRight' || e.key === 'd') key = 1; else return; e.preventDefault(); }, up = (e) => { if (['ArrowLeft', 'ArrowRight', 'a', 'd'].includes(e.key)) { key = 0; to = x; } };
+    const loop = (t) => { const dt = Math.min(.05, (t - last) / 1000); last = t; time -= dt; if (key) { x += key * 150 * dt; to = x; } else x += Math.max(-230 * dt, Math.min(230 * dt, to - x)); x = Math.max(12, Math.min(W - 12, x)); next -= dt; if (next <= 0) { next = (.5 + Math.random() * .5) * (calm ? 1.6 : 1); const leaf = Math.random() < .2; things.push({ x: 14 + Math.random() * (W - 28), y: 8, v: (52 + (30 - time) * 1.6) * (calm ? .7 : 1), id: leaf ? 'stone' : FALL[Math.floor(Math.random() * 4)] }); }
+      for (const q of things) { q.y += q.v * dt; if (q.y > H - 30 && q.y < H - 12 && Math.abs(q.x - x) < 15) { q.gone = true; n = Math.max(0, n + (q.id === 'stone' ? -2 : 1)); setScore(n); sound.play(q.id === 'stone' ? 'no' : 'pop'); } } things = things.filter((q) => !q.gone && q.y < H - 8);
+      g.fillStyle = '#9fd0e8'; g.fillRect(0, 0, W, H); g.fillStyle = '#c9e7f3'; for (const [a, b] of clouds) { g.fillRect(a, b, 26, 5); g.fillRect(a + 5, b - 4, 14, 4); g.fillRect(a + 9, b - 6, 6, 2); } g.fillStyle = '#86bf79'; for (const a of [-10, 60, 130]) { g.beginPath(); g.ellipse(a + 40, H - 8, 52, 20, 0, 0, 7); g.fill(); } g.fillStyle = '#3f8447'; g.fillRect(0, 0, W, 9); for (let i = 0; i < W; i += 12) { g.beginPath(); g.arc(i + 6, 8, 8 + (i % 5), 0, 7); g.fill(); } g.fillStyle = '#58a84c'; for (let i = 0; i < W; i += 16) g.fillRect(i + 3, 5 + (i % 7), 7, 3); g.fillStyle = '#6fae4f'; g.fillRect(0, H - 14, W, 14); g.fillStyle = '#86c05f'; for (let i = 0; i < W; i += 7) g.fillRect(i, H - 15 - (i % 3), 2, 3); for (const q of things) g.drawImage(item(q.id), Math.round(q.x - 9), Math.round(q.y - 9)); g.drawImage(basket, Math.round(x - 13), H - 34, 26, 26); const sec = Math.max(0, Math.ceil(time)); if (sec !== shown) { shown = sec; setLeft(sec); } if (time <= 0) return done(`${n} in the basket.`, n * 1.1); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop);
+    c.addEventListener('pointermove', where); c.addEventListener('pointerdown', where); window.addEventListener('keydown', down); window.addEventListener('keyup', up); return () => { cancelAnimationFrame(raf); window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); }; }, []);
+  return <div className="gcatch"><div className="row"><span className="grow">{score} caught</span><span className="muted">{left} s</span></div><canvas ref={ref} width={200} height={170} role="img" aria-label="Fruit falls from the tree. Move the basket with the left and right arrow keys." /><p className="muted">Move with your finger, the mouse or the arrow keys. Leave the stones.</p></div>;
+}
+
+const deal = () => { const l = ['carrot', 'tulip', 'tomato', 'pumpkin', 'strawberry', 'sunflower'].flatMap((x) => [x, x]); for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
+function Pairs({ sound, done }) {
+  const [cards] = useState(deal); const [open, setOpen] = useState([]); const [found, setFound] = useState([]); const tries = useRef(0), timer = useRef(0); useEffect(() => () => clearTimeout(timer.current), []);
+  const turn = (i) => { if (open.length > 1 || open.includes(i) || found.includes(i)) return; sound.play('step'); const o = [...open, i]; setOpen(o); if (o.length < 2) return; tries.current++; const hit = cards[o[0]] === cards[o[1]]; timer.current = setTimeout(() => { setOpen([]); if (!hit) return; const f = [...found, ...o]; setFound(f); sound.play('pop'); if (f.length === cards.length) timer.current = setTimeout(() => done(`All pairs in ${tries.current} tries.`, Math.max(8, 44 - tries.current * 2)), 500); }, hit ? 350 : 850); };
+  return <div className="gpairs">{cards.map((c, i) => { const up = open.includes(i) || found.includes(i); return <button key={i} type="button" data-up={up} data-found={found.includes(i)} aria-label={up ? `Card ${i + 1}, ${c}` : `Card ${i + 1}, closed`} onClick={() => turn(i)}><Pic id={up ? c : 'seeds'} size={44} /></button>; })}</div>;
+}

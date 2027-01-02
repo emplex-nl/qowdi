@@ -6,20 +6,27 @@ const ago = (d = 0, h = 0, m = 0) => now - d * DAY - h * HOUR - m * MIN;
 const clock = (d, h, m = 0) => { const t = new Date(now + d * DAY); t.setHours(h, m, 0, 0); return t.getTime(); };
 export const LINE = 'Hi Sam, good to hear you. This is the demo, so this is the one thing I can say. At home you just talk to me, and I answer.';
 
-const agent = (name, more) => { const a = AGENTS.find((x) => x.name === name); return { id: name.toLowerCase(), name, role: a.role, instructions: a.instructions, look: { ...a.look, about: '', portrait: '' }, voice: 'Mila', trust: 'ask', proactive: true, ...more }; };
+const agent = (name, more) => { const a = AGENTS.find((x) => x.name === name); return { id: name.toLowerCase(), name, role: a.role, instructions: a.instructions, look: { ...a.look, about: '', portrait: '' }, voice: 'Mila', trust: 'ask', proactive: true, models: {}, ...more }; };
 export const agents = [agent('Robin'), agent('Vera', { voice: 'Nora' }), agent('Otto', { trust: 'edits', proactive: false }), agent('Pepper', { voice: 'Ella' })];
 export const plain = { id: 'plain', name: 'Qowdi', role: '', instructions: '', look: { shape: 'logo', color: 'ink', about: '', portrait: '' }, voice: 'Mila', trust: 'ask', proactive: false, plain: true };
 
 export const status = {
-  partner: '', partners: [{ kind: 'claude', on: '' }, { kind: 'codex', on: '' }],
-  engine: 'local', memory: 'full', shrinks: true, hasKey: false, github: true, host: 'Studio', browser: true, mac: true, voices: ['Mila', 'Nora', 'Ella'], freeGB: 412, memoryGB: 32,
+  plugins: ['mermaid', 'garden', 'context', 'board', 'calendar'], partner: '', partners: [{ kind: 'claude', on: '' }, { kind: 'codex', on: '' }, { kind: 'claude', on: 'macbook', name: 'MacBook Air' }, { kind: 'opencode', on: 'macbook', name: 'MacBook Air' }], partnerOn: '', partnerModel: '', advanced: false, uses: {},
+  library: [['gemma', 'chat', 'Gemma 4 12B', true], ['qwen', 'chat', 'Qwen 3.6 27B'], ['flux', 'image', 'FLUX.2 klein', true], ['omni', 'speech', 'OmniVoice', true], ['parakeet', 'transcribe', 'Parakeet', true], ['embed', 'embedding', 'EmbeddingGemma', true]].map(([id, kind, name, active = false]) => ({ id, kind, name, active })),
+  engine: 'local', memory: 'full', shrinks: true, hasKey: false, hasVenice: true, live: { openrouter: '' }, github: true, host: 'Studio', browser: true, mac: true, voices: ['Mila', 'Nora', 'Ella'], freeGB: 412, memoryGB: 32,
   state: { drawing: false, ready: { chat: true, speech: true, transcribe: true, embedding: true, image: true }, installed: { chat: true, image: true, speech: true, transcribe: true, embedding: true } },
-  models: { local: { chat: { name: 'Gemma 4 12B' }, image: { name: 'FLUX.2 klein' }, speech: { name: 'OmniVoice' }, transcribe: { name: 'Parakeet' }, embedding: { name: 'EmbeddingGemma' } }, openrouter: { chat: '', image: '', speech: '', voice: '', transcribe: '' } },
+  models: { local: { chat: { name: 'Gemma 4 12B' }, image: { name: 'FLUX.2 klein' }, speech: { name: 'OmniVoice' }, transcribe: { name: 'Parakeet' }, embedding: { name: 'EmbeddingGemma' } }, openrouter: { chat: '', image: '', speech: '', voice: '', transcribe: '' }, venice: { chat: 'qwen-4-35b-a3b', image: 'nano-banana-pro', edit: 'nano-banana-pro-edit', speech: 'tts-kokoro', voice: 'af_heart', transcribe: 'nvidia/parakeet-tdt-0.6b-v3' } },
 };
 
 const PIC = { coast: 'Red cabin on a rocky coast at dusk, wide', bike: 'Green city bike against a white brick wall', tower: 'Watercolour of a lookout tower in the woods, tall', lamp: 'A glowing mushroom lamp on a bedside table', fox: 'A fox in a raincoat reading a map, picture book style', soup: 'Roasted tomato soup with basil, seen from above', pourover: 'Pour-over coffee in a glass server, morning light', lighthouse: 'A lighthouse in a storm, wide' };
 export const pic = (id, created = now) => ({ id, name: `${id}.jpg`, mime: 'image/jpeg', size: 240_000, source: 'made', prompt: PIC[id], created });
 export const files = ['coast', 'fox', 'tower', 'bike', 'lamp', 'soup', 'pourover'].map((id, i) => pic(id, ago(i * 2, 3)));
+
+// The models on the server, and what the programs on it offer
+export const library = { kinds: ['chat', 'image', 'speech', 'transcribe', 'embedding'], memoryGB: 32, freeGB: 412, keepFreeGB: 20, downloads: [], installed: status.library.map((m, i) => ({ ...m, bytes: [7.3e9, 16.8e9, 7.9e9, 2.1e9, 6.4e8, 3.3e8][i], missing: false, ours: true, used: [] })),
+  offers: [{ id: 'moe', kind: 'chat', name: 'Gemma 4 26B', gb: 15.5, fits: 'yes', why: '' }, { id: 'ernie', kind: 'image', name: 'ERNIE Image Turbo', gb: 13.2, fits: 'yes', why: '' }, { id: 'large', kind: 'chat', name: 'Qwen 3.6 35B', gb: 21.4, fits: 'tight', why: 'May be too large for the memory of this computer.' }] };
+const names = (l) => l.map(([id, name, about = '']) => ({ id, name, about })); const EFFORT = names([['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]);
+export const partnerModels = { claude: { model: 'sonnet', models: names([['sonnet', 'Sonnet', 'For everyday work'], ['opus', 'Opus', 'For the hardest work'], ['haiku', 'Haiku', 'Quick answers']]), effort: 'medium', efforts: EFFORT }, codex: { model: 'codex', models: names([['codex', 'Codex', 'Made for code'], ['codex-mini', 'Codex mini', 'Smaller and quicker']]), effort: 'medium', efforts: EFFORT }, opencode: { model: 'big-pickle', models: names([['big-pickle', 'Big Pickle']]), effort: '', efforts: [] } };
 
 // Conversations
 let id = 0; let callId = 0; const message = (role, more) => ({ id: ++id, role, content: '', running: false, ...more });
@@ -77,6 +84,8 @@ That is about 50 seconds. Pause after "We noticed", people will laugh there.` })
     me('Wall of 2.4 by 3.1 m, tiles of 15 by 15 cm. How many?', ago(3)),
     it(ago(3, 0, -1), { text: 'You need **364 tiles**: 331 to cover the 7.44 m², and 10% extra for cutting and breakage. Order them in one go, so the colour comes from the same batch.' }),
   ]),
+  thread({ id: 'vera-movers', agentId: 'vera', title: 'Three movers compared', project: 'house' }, [
+    me('Which mover should we take?', ago(4)), it(ago(4, 0, -2), { text: 'The second one. It is not the cheapest, but packing and insurance are in the price.' })]),
   thread({ id: 'robin-first', agentId: 'robin', title: 'Concert tickets' }, [
     me('Can you get me to that Low Lights concert in March? It was sold out', ago(1, 4)),
     it(ago(1, 4, -1), { calls: [act('web_search', 'Searched for Low Lights tickets', { args: { query: 'Low Lights March tickets resale' } }), act('watch', 'Keeps an eye on it', { item: { id: 'w-tickets', kind: 'watch', title: 'Low Lights, two tickets', when: 'Every 30 minutes, until Saturday' } })], text: 'Still sold out, but people do sell theirs in the last weeks. I keep an eye on it and tell you the moment there are two together for a normal price.' }),
@@ -86,13 +95,29 @@ That is about 50 seconds. Pause after "We noticed", people will laugh there.` })
     me('The dentist can see me Thursday at 9:30. Put it in my calendar, and move the standup', ago(0, 0, 12)),
     message('assistant', { created: ago(0, 0, 11), running: true, steps: [{ text: 'The standup is at 9:15 and you would miss it. The first free spot for everybody is 11:00.', calls: [act('calendar_find', 'Looked at Thursday', { args: { day: 'Thursday' }, result: '09:15 Standup\n13:00 Lunch with Mira' }), act('calendar_change', 'Move Standup to 11:00 and add Dentist at 9:30', { status: 'waiting' })] }] }),
   ], [{ id: 'a-dentist', title: 'Move Standup to 11:00 and add Dentist at 9:30', detail: { note: 'Robin wants to change your calendar' }, repeatable: true }]),
-  thread({ id: 'vera-pumps', agentId: 'vera', title: 'Heat pump, yes or no' }, [
+  thread({ id: 'vera-pumps', agentId: 'vera', news: 'reply', title: 'Heat pump, yes or no' }, [
     me('Our boiler is 14 years old. Is a hybrid heat pump worth it for a house from 1985?', ago(1)),
     it(ago(1, 0, -3), { calls: [act('web_search', 'Searched for hybrid heat pumps in older houses'), read('the energy advice page', 'https://example.org/hybrid-heat-pump'), read('the test report', 'https://example.com/heat-pump-test')], text: `**Probably yes, and the age of your boiler makes this the right moment.** A house from 1985 usually has cavity walls and double glazing, which is enough for a hybrid.
 
 - **What it does.** The pump does the heating on mild days. The boiler helps when it freezes.
 - **What to check first.** Can your radiators heat the house with water of 55 °C? Turn the boiler down to that for a week, and you know.
-- **What I am unsure about.** Your electricity price. Send me a bill and I work it out.` }),
+- **What I am unsure about.** Your electricity price. Send me a bill and I work it out.
+
+\`\`\`mermaid
+flowchart TD
+  A[One week at 55 °C] --> B{Warm enough?}
+  B -->|Yes| C[Hybrid heat pump]
+  B -->|One room is cold| D[Bigger radiator there]
+  D --> C
+\`\`\`` }),
+  ]),
+  thread({ id: 'pepper-account', agentId: 'pepper', title: 'Account at Thymebook' }, [
+    me('Make an account for me at thymebook.example, so you can keep our recipes there', ago(0, 5)),
+    it(ago(0, 5, -1), { calls: [act('user_step', 'Offered to connect a mailbox', { item: { hand: 'mailbox', title: 'Let Pepper find the code by itself' } })], text: 'Happy to. Which email address shall I use? I have no mailbox, so I will ask you for the code they send. Or connect one, and I find it myself.' }),
+    me('Use sam@example.com', ago(0, 4, 56)),
+    it(ago(0, 4, 55), { calls: [act('browser_open', 'Opened thymebook.example'), act('vault_new_login', 'Made a login for thymebook.example'), act('vault_fill', 'Filled in the new password'), act('user_step', 'Asked you to take over in the browser', { item: { hand: 'browser', title: 'Tick “I am not a robot”', at: 'thymebook.example' } })], text: 'The form is filled in. They want to know that you are a person, and that part is yours: open the browser, tick the box and press Sign up. Then send me the code from the mail.' }),
+    me('Done, 418203', ago(0, 4, 50)),
+    it(ago(0, 4, 49), { calls: [act('browser_type', 'Filled in the code'), act('vault_fill', 'Signed in to check')], text: 'You have an account at Thymebook with **sam@example.com**, on the free plan. I signed in once and it works. The password is in my vault: I can use it, but not see it.' }),
   ]),
   thread({ id: 'otto-csv', agentId: 'otto', title: 'Clean up the export' }, [
     me('The export has double rows, can you write something that fixes it?', ago(4)),
@@ -119,7 +144,7 @@ What is left keeps for three days in the fridge.` }),
       act('run_command', 'Ran the tests', { args: { command: 'node --test' }, result: 'Exit code 0\n✔ two cups use half a litre of water (0.6ms)\n✔ the first pour starts after the bloom (0.1ms)\nℹ tests 2\nℹ pass 2\nℹ fail 0' }),
       act('start_app', 'Started the app')] }, { text: 'You can now pick one to four cups at the top. The grams change with it, and your choice is still there tomorrow. The tests pass, and I checked it at phone width.' }),
   ]),
-  code({ id: 'dark-mode', provider: 'claude', title: 'Follow the dark mode of the phone', origin: 'web', branch: 'qowdi/dark-mode', pr: 'https://github.com/' }, [
+  code({ id: 'dark-mode', provider: 'claude', news: 'reply', title: 'Follow the dark mode of the phone', origin: 'web', branch: 'qowdi/dark-mode', pr: 'https://github.com/' }, [
     me('Make it follow dark mode', ago(1, 2)), it(ago(1, 2, -3), { calls: [act('edit_file', 'Changed style.css', { args: { path: 'style.css' } })], text: 'Done, with colours that stay readable in both. The pull request is open.' })]),
   code({ id: 'auto-run-1', title: '#14 Add a sound when the bloom is over', origin: 'automation', automation: 'auto-review', branch: 'qowdi/auto' }, [
     me('Review this pull request. Look for bugs, missing tests and things that are hard to read. Name the file and line, and keep it short.\n\nPull request #14 into main, from mira: Add a sound when the bloom is over', ago(0, 5)), it(ago(0, 5, -2), { calls: [act('read_file', 'Read app.js', { args: { path: 'app.js' } }), act('run_command', 'Ran the tests', { args: { command: 'node --test' }, result: 'Exit code 0\n✔ tests 2' })], text: 'One thing to change: the sound also plays when the timer is paused (`app.js`, line 41). The rest looks good.' })]),
@@ -130,7 +155,7 @@ What is left keeps for three days in the fridge.` }),
 ];
 export const nextId = () => ++id;
 
-// Watching
+// Tasks
 export const schedules = [
   { id: 'w-tickets', agentId: 'robin', kind: 'watch', title: 'Low Lights, two tickets', prompt: 'Two seats together for the Low Lights concert in March, for no more than the original price.', rule: { kind: 'every', minutes: 30 }, when: 'Every 30 minutes', next: now + 11 * MIN, last: ago(0, 1), enabled: true, note: 'Two seats in row F, €44 each', outcome: 'news', until: now + 5 * DAY, nights: false, fails: 0, busy: false },
   { id: 'w-parcel', agentId: 'robin', kind: 'watch', title: 'The bookshelf that is on its way', prompt: 'Tell me when the delivery time changes.', rule: { kind: 'every', minutes: 120 }, when: 'Every 2 hours', next: now + 50 * MIN, last: ago(0, 1, 10), enabled: true, note: 'Still Friday between 13:00 and 15:00', outcome: '', until: now + 3 * DAY, nights: false, fails: 0, busy: false },
@@ -150,7 +175,8 @@ export const automations = [
 export const goals = [{ id: 'g1', agentId: 'vera', threadId: 'vera-pumps', title: 'Compare three quotes for the heat pump', status: 'working', note: 'Two are in, waiting for the third', updated: ago(0, 3) }];
 
 export const projects = [{ id: 'house', name: 'The new house', instructions: 'We move in May. Two adults, one cat. Give sizes in centimetres.', updated: ago(2), files: [{ id: 'lease-pdf', name: 'Lease.pdf', mime: 'application/pdf', size: 184_000 }, { id: 'plan-pdf', name: 'Floor plan.pdf', mime: 'application/pdf', size: 912_000 }] }, { id: 'band', name: 'Band', instructions: '', updated: ago(6), files: [] }];
-export const vault = { robin: [{ id: 'v1', kind: 'card', name: 'Shopping card', site: '', hint: '•••• 4242', code: false, created: Date.now() - 20 * 864e5, used: Date.now() - 3 * 864e5 }, { id: 'v2', kind: 'login', name: 'Library', site: 'library.example', hint: 'sam@example.com', code: true, created: Date.now() - 40 * 864e5, used: Date.now() - 864e5 }] };
+export const vault = { robin: [{ id: 'v1', kind: 'card', name: 'Shopping card', site: '', hint: '•••• 4242', code: false, created: Date.now() - 20 * 864e5, used: Date.now() - 3 * 864e5 }, { id: 'v2', kind: 'login', name: 'Library', site: 'library.example', hint: 'sam@example.com', code: true, created: Date.now() - 40 * 864e5, used: Date.now() - 864e5 }],
+  pepper: [{ id: 'v3', kind: 'login', name: 'Thymebook', site: 'thymebook.example', hint: 'sam@example.com', code: false, created: ago(0, 4, 54), used: ago(0, 4, 49) }] };
 export const mailboxes = [
   { id: 'mb-own', kind: 'domain', provider: '', name: 'pourover.example', address: 'pourover.example', enabled: true, sends: true, checked: ago(0, 0, 12), problem: '', agents: [{ agent: 'Vera' }], smtp: ['smtp.mx.cloudflare.net', 465], worker: 'export default {\n  async email(message) { /* the demo has no address to hand mail to */ },\n};\n' },
   { id: 'mb-mail', kind: 'imap', provider: 'fastmail', name: 'Personal', address: 'sam@example.com', enabled: true, sends: true, checked: ago(0, 0, 1), problem: '', agents: [{ agent: 'Robin' }], user: 'sam@example.com', sender: '' },
@@ -183,3 +209,4 @@ export const v1 = {
   batches: [{ id: 'batch-labels', input_file_id: 'file-batch', endpoint: '/v1/responses', status: 'completed', created_at: sec(1), completed_at: sec(1) + 1260, request_counts: { total: 120, completed: 120, failed: 0 }, output_file_id: 'file-recipes' }],
 };
 export const audit = [['calendar_find', 'read', 'Looked at Thursday', 'done', 'robin-now', 'Robin', 12], ['run_command', 'run', 'node --test', 'done', 'pourover', 'Qowdi', 37], ['web_read', 'read', 'Read the energy advice page', 'done', 'vera-pumps', 'Vera', 1440], ['run_command', 'run', 'rm -rf build', 'declined', 'invoices', 'Qowdi', 430]].map(([tool, access, title, st, threadId, who, m], i) => ({ id: 50 - i, tool, access, title, status: st, created: now - m * MIN, threadId, agent: who }));
+export const LIVE = [{ id: 'openai/gpt-realtime-2.1-mini', name: 'OpenAI: GPT Realtime 2.1 Mini', price: { input: 10, output: 20 } }, { id: 'x-ai/grok-voice', name: 'xAI: Grok Voice', price: { minute: 0.08 } }];

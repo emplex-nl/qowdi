@@ -70,3 +70,12 @@ export const CONNECTORS = [
   { name: "Ferryhopper", about: "Search ferries in Europe", url: 'https://mcp.ferryhopper.com/mcp', access: 'open' },
   { name: "Find a Domain", about: "Find free domain names", url: 'https://api.findadomain.dev/mcp', access: 'open' },
 ];
+
+// Extras that can be added in Settings
+export const PLUGINS = [
+  { id: 'mermaid', name: 'Diagrams', about: 'Draws Mermaid diagrams in chats, instead of showing their code.' },
+  { id: 'garden', name: 'Garden', about: 'A small living garden where your agents walk, work and wave when they need you.' },
+  { id: 'context', name: 'Context and details', about: 'Shows how full the memory of a chat is, what fills it, and the time and tokens of every answer.' },
+  { id: 'board', name: 'Board', about: 'A kanban board you share with your agents. You choose the columns and who works in them.' },
+  { id: 'calendar', name: 'Calendar', about: 'Your own events and reminders, next to everything your agents do and will do.' },
+];

@@ -3,10 +3,17 @@ import { readFile, rm, statfs } from 'node:fs/promises';
 import { homedir, hostname, totalmem } from 'node:os';
 import { join, sep } from 'node:path';
 import * as agentLoop from './agent.js';
+import { boardApi, dropWorker } from './board.js';
+import { dropMate, teamApi } from './team.js';
+import { dropFiles, filesApi } from './agentfiles.js';
+import { TRUST, agentFields, cleanLook, createAgent, madeBy } from './agents.js';
 import { createKey, createUser, hasUser, openSession, signIn } from './auth.js';
 import * as browser from './browser.js';
 import { emit, emitAll, listen } from './bus.js';
 import { branches, cleanTask, cloudDiff, folder, github, packed, publish, pullRequest, ready, removeSandbox, repos } from './cloud.js';
+import { hasKey, isCloud, needKey } from './services.js';
+import { checkVenice, veniceApi, veniceVoices, voiceKey } from './venice.js';
+import { make, studioApi } from './studio.js';
 import { closeTerminal, typeIn, watchTerminal } from './terminal.js';
 import * as apps from './apps.js';
 import * as automations from './automations.js';
@@ -15,7 +22,10 @@ import { HOME, ROOT, config, saveConfig, saveSecret, secret } from './config.js'
 import { all, get, id, insert, now, parse, run, update, plainOf } from './db.js';
 import { canShrink, engineState, freeMemory, stopAll, warm, warmCall } from './engine.js';
 import { computers, folderOn, hands, online, reach } from './devices.js';
-import { answers, closeCoder, forget, partnerModels, partners, runsOn } from './coders.js';
+import { closeCoder, forget, partnerModels, partners } from './coders.js';
+import { agentModels, changeModel, chooseApi, choicesView, learnVoices, sessionModel, sessionView, usesFrom } from './choose.js';
+import { downloading, libraryApi, resumeDownloads } from './library.js';
+import { modelsOf } from './uses.js';
 import { fileOf, saveFile } from './files.js';
 import { commitOf, gitOf } from './git.js';
 import { fail } from './fail.js';
@@ -27,6 +37,14 @@ import { platform, platformApi } from './platform.js';
 import { image, loadVoices, modelName, speech, transcribe, voices } from './provider.js';
 import { begin, halt, offer } from './setup.js';
 import { vapid } from './push.js';
+import { cleanLive, liveApi, liveModel } from './live.js';
+import { dropTask, startTask, stopThread, taskApi, taskView, wake } from './tasks.js';
+import { contextApi } from './context.js';
+import { newsApi } from './news.js';
+import { gardenApi } from './garden.js';
+import { pluginApi, pluginsOf } from './plugins.js';
+import { calendarApi } from './calendar.js';
+import { closeRoom, tabsApi } from './tabs.js';
 import * as vault from './vault.js';
 import * as mailboxes from './mailboxes.js';
 import { restart, terminalFor, updates } from './updates.js';
@@ -36,18 +54,9 @@ const own = (table, c, key = c.params.id) => get(`SELECT * FROM ${table} WHERE i
 // A proxy such as Tailscale also connects from this computer, but it says for whom.
 const atHome = (c) => c.home;
 const https = (c) => c.secure;
-const TRUST = ['ask', 'edits', 'full'];
 const previews = new Map();
 
-const SHAPES = ['lobot', 'face', 'cloud', 'ghost', 'cat', 'bear', 'bunny', 'frog', 'robot', 'star', 'cookie', 'pudding', 'bowl', 'mug', 'sprout', 'bulb', 'chat', 'book', 'magnifier', 'rocket', 'shield', 'tile', 'hex', 'capsule'];
-const COLORS = ['geekblue', 'red', 'volcano', 'orange', 'green', 'cyan', 'purple', 'magenta', 'gray', 'ink'];
-export function cleanLook(l = {}) {
-  const pick = (v, list) => list.includes(v) ? v : list[0];
-  // Agents made before the drawn faces changed had a hue: keep roughly the same colour, and a shape of their own
-  if (!l.color && Number.isFinite(l.hue)) l = { ...l, color: ['red', 'orange', 'orange', 'green', 'green', 'cyan', 'cyan', 'geekblue', 'geekblue', 'purple', 'magenta', 'magenta'][Math.floor((((l.hue % 360) + 360) % 360) / 30)], shape: { glasses: 'magnifier', wide: 'face' }[l.eyes] || (l.top === 'ears' ? 'cat' : 'lobot') };
-  return { shape: pick(l.shape, SHAPES), color: pick(l.color, COLORS), about: text(l.about, 600), portrait: /^[\w-]{12}$/.test(l.portrait || '') ? l.portrait : '' };
-}
-const agentView = (a) => ({ id: a.id, name: a.name, role: a.role, instructions: a.instructions, look: cleanLook(parse(a.look)), voice: a.voice, trust: a.trust, proactive: !!a.proactive, ...(a.plain && { plain: true }) });
+const agentView = (a) => ({ id: a.id, name: a.name, role: a.role, instructions: a.instructions, look: cleanLook(parse(a.look)), voice: a.voice, trust: a.trust, pay: !!a.pay, proactive: !!a.proactive, madeBy: madeBy(a), models: modelsOf(a), ...(a.plain && { plain: true }) });
 // Without an agent: a plain chat, session, goal or schedule
 const agentFor = (c, b) => b.agentId ? own('agents', c, text(b.agentId)) : plainOf(c.user.id);
 const realAgent = (c) => { const a = own('agents', c); if (a.plain) fail(404, 'That agent does not exist.'); return a; };
@@ -62,18 +71,9 @@ const codeOn = async (t) => { if (t.place === 'device') await reach(t); return h
 const codeNow = (t) => { try { return t.place === 'cloud' ? existsSync(folder(t.id)) ? hands(t, realpathSync(folder(t.id))) : null : hands(t, t.place ? t.cwd : projectPath(t.cwd)); } catch { return null; } };
 const home = (p) => p.replace(homedir(), '~').replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, '~');
 const isPlain = (agentId) => !!get('SELECT 1 FROM agents WHERE id=? AND plain=1', agentId);
-const threadView = (t) => ({ id: t.id, agentId: isPlain(t.agent_id) ? '' : t.agent_id, created: t.created, kind: t.kind, title: t.title, cwd: t.cwd, folder: t.place === 'cloud' ? '' : home(t.cwd), trust: t.trust, origin: t.origin, device: t.device, deviceId: t.device_id, online: online(t), place: t.place || 'local', host, repo: t.repo, base: t.base, branch: t.branch, pr: t.pr, automation: t.automation, engine: answers(t), provider: answers(t).split('@')[0] || runsOn(t), project: t.project, pinned: !!t.pinned, updated: t.updated, busy: agentLoop.busy(t.id), app: apps.running(t.id) });
-const agentFields = (b, partial) => {
-  const o = {};
-  if (!partial || b.name !== undefined) { o.name = text(b.name, 40); if (!o.name) fail(400, 'Give your agent a name.'); }
-  if (b.role !== undefined) o.role = text(b.role, 160);
-  if (b.instructions !== undefined) o.instructions = text(b.instructions, 8000);
-  if (b.look !== undefined) o.look = JSON.stringify(cleanLook(b.look));
-  if (b.voice !== undefined) o.voice = text(b.voice, 80);
-  if (b.trust !== undefined) o.trust = TRUST.includes(b.trust) ? b.trust : 'ask';
-  if (b.proactive !== undefined) { o.proactive = b.proactive ? 1 : 0; if (b.proactive) o.checked = now(); }
-  return o;
-};
+const threadView = (t) => ({ id: t.id, agentId: isPlain(t.agent_id) ? '' : t.agent_id, created: t.created, kind: t.kind, title: t.title, cwd: t.cwd, folder: t.place === 'cloud' ? '' : home(t.cwd), trust: t.trust, origin: t.origin, device: t.device, deviceId: t.device_id, online: online(t), place: t.place || 'local', host, repo: t.repo, base: t.base, branch: t.branch, pr: t.pr, automation: t.automation, ...sessionView(t), project: t.project, pinned: !!t.pinned, updated: t.updated, busy: agentLoop.busy(t.id), app: apps.running(t.id) });
+// A question of a background task is also asked in the chat it came from.
+const waitingIn = (threadId) => all("SELECT a.id,a.title,a.detail,a.repeatable,CASE WHEN a.thread_id=? THEN '' ELSE a.thread_id END AS task FROM approvals a WHERE (a.thread_id=? OR a.thread_id IN (SELECT thread_id FROM goals WHERE home=?)) AND a.status='waiting' ORDER BY a.created", threadId, threadId, threadId).map((a) => ({ ...a, detail: parse(a.detail) }));
 // Made by hand in the app: the same limits as when an agent does it, with the time given as a rule
 function planned(agent, b, kind) {
   let r; try { r = agentLoop.plan(agent, { ...b, ...agentLoop.cleanRule(b.rule) }, kind); } catch (e) { fail(400, e.message); }
@@ -81,7 +81,7 @@ function planned(agent, b, kind) {
 }
 // What a session runs with has to be there, at the place where it works. Nothing chosen means: as Settings say.
 function providerFor(c, name, on) {
-  if (!name) return ''; if (name === 'local') return engineState().installed.chat ? name : fail(400, 'No local model is installed yet. Install one first.'); if (name === 'openrouter') return secret('OPENROUTER_API_KEY') ? name : fail(400, 'Add an OpenRouter key first.');
+  if (!name) return ''; if (name === 'local') return engineState().installed.chat ? name : fail(400, 'No local model is installed yet. Install one first.'); if (isCloud(name)) return needKey(name) && name;
   return partners(c.user.id).some((p) => p.kind === name && p.on === on) ? name : fail(400, 'That is not installed there.');
 }
 const needs = (u) => get("SELECT (SELECT COUNT(*) FROM approvals WHERE user_id=? AND status='waiting')+(SELECT COUNT(*) FROM feed WHERE user_id=? AND need=1) n", u, u).n;
@@ -96,9 +96,9 @@ function projectPath(path) {
 async function status(userId) {
   const disk = await statfs(HOME); const others = partners(userId);
   return {
-    engine: config.engine, memory: config.memory, shrinks: canShrink(), partner: config.partner, partnerOn: config.partnerOn, partnerModel: config.partnerModels[config.partner.split('@')[0]]?.model || '', partners: others, state: engineState(), hasKey: !!secret('OPENROUTER_API_KEY'), github: !!secret('GITHUB_TOKEN'), host, browser: browser.browserInstalled(), mac: process.platform === 'darwin',
-    models: { local: Object.fromEntries(Object.entries(config.local).map(([k, v]) => [k, v ? { name: v.name } : null])), openrouter: { ...config.openrouter, voices: undefined, voicesOf: undefined } },
-    voices: voices(), welcome: !!config.welcome, lan: config.lan, freeGB: Math.round(disk.bavail * disk.bsize / 1e9), memoryGB: Math.round(totalmem() / 1024 ** 3),
+    engine: config.engine, memory: config.memory, shrinks: canShrink(), partner: config.partner, partnerOn: config.partnerOn, partnerModel: config.partnerModels[config.partner.split('@')[0]]?.model || '', plugins: pluginsOf(userId), partners: others, state: engineState(), hasKey: hasKey('openrouter'), hasVenice: hasKey('venice'), live: { openrouter: liveModel() }, github: !!secret('GITHUB_TOKEN'), host, browser: browser.browserInstalled(), mac: process.platform === 'darwin',
+    models: { local: Object.fromEntries(Object.entries(config.local).map(([k, v]) => [k, v ? { name: v.name } : null])), openrouter: { ...config.openrouter, voices: undefined, voicesOf: undefined }, venice: config.venice },
+    ...choicesView(), voices: voices(), welcome: !!config.welcome, lan: config.lan, freeGB: Math.round(disk.bavail * disk.bsize / 1e9), memoryGB: Math.round(totalmem() / 1024 ** 3),
   };
 }
 
@@ -117,14 +117,24 @@ export const open = {
   },
 };
 
+// A theme is a short name of our own. The app decides which ones exist, so an older server never loses a newer one.
+const lookOf = ({ mode, light, dark }) => { if (!['light', 'dark', 'system'].includes(mode) || ![light, dark].every((x) => typeof x === 'string' && /^[a-z-]{0,40}$/.test(x))) fail(400, 'This theme does not exist.'); return { mode, light, dark }; };
 export const api = {
+  ...pluginApi, ...chooseApi, ...libraryApi, ...veniceApi, ...studioApi, ...calendarApi, ...liveApi,
+  ...taskApi,
+  ...filesApi,
+  ...boardApi,
+  ...teamApi,
+  ...newsApi(agentLoop.busyThreads),
+  ...contextApi,
+  ...tabsApi, ...gardenApi,
   'POST /api/sign-out'(c) { run('DELETE FROM sessions WHERE hash=?', c.user.hash); setCookie(c, ''); c.send(200, { ok: true }); },
-  async 'GET /api/me'(c) { c.send(200, { user: { name: c.user.name, email: c.user.email }, agents: all('SELECT * FROM agents WHERE user_id=? AND plain=0 ORDER BY created', c.user.id).map(agentView), plain: agentView(plainOf(c.user.id)), status: await status(c.user.id), unseen: get('SELECT COUNT(*) n FROM feed WHERE user_id=? AND seen=0', c.user.id).n, needs: needs(c.user.id) }); },
+  async 'GET /api/me'(c) { c.send(200, { user: { name: c.user.name, email: c.user.email, look: parse(get('SELECT look FROM users WHERE id=?', c.user.id).look, null) }, agents: all('SELECT * FROM agents WHERE user_id=? AND plain=0 ORDER BY created', c.user.id).map(agentView), plain: agentView(plainOf(c.user.id)), status: await status(c.user.id), unseen: get('SELECT COUNT(*) n FROM feed WHERE user_id=? AND seen=0', c.user.id).n, needs: needs(c.user.id) }); },
   async 'POST /api/password'(c) {
     const b = await c.json(); await signIn(c.user.email, b.current, 'home'); const { checkPassword, hashPassword } = await import('./auth.js'); checkPassword(b.next);
     update('users', c.user.id, { pw: await hashPassword(b.next) }); run('DELETE FROM sessions WHERE user_id=? AND hash<>?', c.user.id, c.user.hash); c.send(200, { ok: true });
   },
-  async 'PATCH /api/me'(c) { const b = await c.json(); const name = text(b.name, 80); if (!name) fail(400, 'Enter a name.'); update('users', c.user.id, { name }); c.send(200, { ok: true }); },
+  async 'PATCH /api/me'(c) { const b = await c.json(); if (b.look) { update('users', c.user.id, { look: JSON.stringify(lookOf(b.look)) }); if (b.name === undefined) return c.send(200, { ok: true }); } const name = text(b.name, 80); if (!name) fail(400, 'Enter a name.'); update('users', c.user.id, { name }); c.send(200, { ok: true }); },
   'GET /api/sessions': (c) => c.send(200, all('SELECT hash,label,created,seen FROM sessions WHERE user_id=? ORDER BY seen DESC', c.user.id).map((s) => ({ id: s.hash.slice(0, 16), label: s.label, seen: s.seen, current: s.hash === c.user.hash }))),
   'DELETE /api/sessions/:id'(c) { run('DELETE FROM sessions WHERE user_id=? AND substr(hash,1,16)=?', c.user.id, c.params.id); c.send(200, { ok: true }); },
   'GET /api/events'(c) {
@@ -137,14 +147,9 @@ export const api = {
   },
 
   // Agents
-  async 'POST /api/agents'(c) { const f = agentFields(await c.json()); const row = { id: id(), user_id: c.user.id, created: now(), proactive: 1, checked: now(), ...f }; insert('agents', row); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, agentView(own('agents', c, row.id))); },
-  async 'PATCH /api/agents/:id'(c) { realAgent(c); update('agents', c.params.id, agentFields(await c.json(), true)); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, agentView(own('agents', c))); },
-  async 'DELETE /api/agents/:id'(c) { const a = realAgent(c); const mine = all('SELECT id,place FROM threads WHERE agent_id=?', a.id); for (const t of mine) { agentLoop.stopTurn(t.id); apps.stop(t.id); closeTerminal(t.id); } await browser.closeBrowser(a.id); run('DELETE FROM agents WHERE id=?', a.id); await rm(join(HOME, 'profiles', a.id), { recursive: true, force: true }); for (const t of mine) if (t.place === 'cloud') await removeSandbox(t.id); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, { ok: true }); },
-  async 'POST /api/portrait'(c) {
-    const b = await c.json(); const about = text(b.about, 600); if (!about) fail(400, 'Describe your character first.');
-    const bytes = await image({ prompt: `Character portrait: ${about}. An original character, head and shoulders, centred, looking at the viewer with a friendly relaxed face, mouth closed, plain single-colour background, soft even light, clean detail.`, width: 768, height: 768, signal: c.signal, meta: { userId: c.user.id } });
-    c.send(200, await saveFile(c.user.id, { name: 'portrait.png', bytes, source: 'portrait', prompt: about }));
-  },
+  async 'POST /api/agents'(c) { const b = await c.json(); c.send(200, agentView(createAgent(c.user.id, b, b.models ? { models: agentModels(c.user.id, b.models) } : {}))); },
+  async 'PATCH /api/agents/:id'(c) { const a = realAgent(c); const b = await c.json(); update('agents', c.params.id, { ...agentFields(b, true), ...(b.models && { models: agentModels(c.user.id, b.models, a) }) }); if (b.models) learnVoices(); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, agentView(own('agents', c))); },
+  async 'DELETE /api/agents/:id'(c) { const a = realAgent(c); const mine = all('SELECT id,place FROM threads WHERE agent_id=?', a.id); for (const t of mine) { stopThread(t.id); apps.stop(t.id); closeTerminal(t.id); } await browser.closeBrowser(a.id); await dropFiles(a); dropMate(a); dropWorker(a); closeRoom(c.user.id, a.id); run('DELETE FROM agents WHERE id=?', a.id); await rm(join(HOME, 'profiles', a.id), { recursive: true, force: true }); for (const t of mine) if (t.place === 'cloud') await removeSandbox(t.id); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, { ok: true }); },
   'GET /api/agents/:id/memories': (c) => { own('agents', c); c.send(200, all('SELECT id,text,created FROM memories WHERE agent_id=? ORDER BY created DESC', c.params.id)); },
   async 'POST /api/agents/:id/memories'(c) { own('agents', c); const t = text((await c.json()).text, 500); if (!t) fail(400, 'Write something to remember.'); insert('memories', { id: id(), user_id: c.user.id, agent_id: c.params.id, text: t, created: now() }); c.send(200, { ok: true }); },
   'DELETE /api/memories/:id'(c) { own('memories', c); run('DELETE FROM memories WHERE id=?', c.params.id); c.send(200, { ok: true }); },
@@ -158,19 +163,20 @@ export const api = {
   'DELETE /api/vault/:id'(c) { vault.remove(own('vault', c)); c.send(200, { ok: true }); },
   'GET /api/agents/:id/chat'(c) {
     const a = own('agents', c); const list = all("SELECT * FROM threads t WHERE agent_id=? AND kind='chat' AND project='' AND EXISTS(SELECT 1 FROM messages WHERE thread_id=t.id) ORDER BY created DESC", a.id); const at = (key) => list.findIndex((t) => t.id === c.query.get(key));
-    const from = at('before') + 1; const to = Math.min(list.length, Math.max(from + 4, at('until') + 1)); const waiting = (t) => all("SELECT id,title,detail,repeatable FROM approvals WHERE thread_id=? AND status='waiting'", t.id).map((x) => ({ ...x, detail: parse(x.detail) }));
+    const from = at('before') + 1; const to = Math.min(list.length, Math.max(from + 4, at('until') + 1)); const waiting = (t) => waitingIn(t.id);
     c.send(200, { latest: list[0]?.id || '', more: to < list.length, chats: list.slice(from, to).reverse().map((t) => ({ thread: threadView(t), messages: agentLoop.messagesOf(t.id), approvals: waiting(t) })) });
   },
   'GET /api/threads'(c) { const kind = c.query.get('kind') || 'chat'; const agent = c.query.get('agent'); c.send(200, all(`SELECT * FROM threads WHERE user_id=? AND automation='' AND ${kind === 'all' ? "kind IN ('chat','code')" : 'kind=?'} ${agent ? 'AND agent_id=?' : ''} ORDER BY pinned<>'' DESC,updated DESC LIMIT 300`, c.user.id, ...(kind === 'all' ? [] : [kind]), ...(agent ? [agent] : [])).map(threadView)); },
-  async 'POST /api/threads'(c) { const b = await c.json(); const a = agentFor(c, b); const code = b.kind === 'code'; const cloud = code && b.cloud ? cleanTask(b) : undefined; const on = code && !cloud ? await folderOn(c.user.id, text(b.deviceId, 60), typeof b.cwd === 'string' ? b.cwd : '') : undefined; const provider = code ? providerFor(c, text(b.provider, 20), on?.device_id || '') : ''; c.send(200, threadView(agentLoop.newThread(a, { provider, kind: code ? 'code' : 'chat', title: text(b.title, 80), ...from(c), ...(on && { device: on.device }), cloud, on, project: !code && b.project ? own('projects', c, text(b.project)).id : '', cwd: on?.cwd || '', trust: code && TRUST.includes(b.trust) ? b.trust : '' }))); },
-  'GET /api/threads/:id': (c) => { const t = own('threads', c); c.send(200, { thread: threadView(t), messages: agentLoop.messagesOf(t.id), approvals: all("SELECT id,title,detail,repeatable FROM approvals WHERE thread_id=? AND status='waiting'", t.id).map((a) => ({ ...a, detail: parse(a.detail) })) }); },
+  async 'POST /api/threads'(c) { const b = await c.json(); const a = agentFor(c, b); const code = b.kind === 'code'; const cloud = code && b.cloud ? cleanTask(b) : undefined; const on = code && !cloud ? await folderOn(c.user.id, text(b.deviceId, 60), typeof b.cwd === 'string' ? b.cwd : '') : undefined; const provider = code ? providerFor(c, text(b.provider, 20), on?.device_id || '') : ''; c.send(200, threadView(agentLoop.newThread(a, { provider, ...(code && sessionModel(provider, b)), kind: code ? 'code' : 'chat', title: text(b.title, 80), ...from(c), ...(on && { device: on.device }), cloud, on, project: !code && b.project ? own('projects', c, text(b.project)).id : '', cwd: on?.cwd || '', trust: code && TRUST.includes(b.trust) ? b.trust : '' }))); },
+  'GET /api/threads/:id': (c) => { const t = own('threads', c); c.send(200, { thread: threadView(t), messages: agentLoop.messagesOf(t.id), approvals: waitingIn(t.id) }); },
   async 'PATCH /api/threads/:id'(c) { const t = own('threads', c); const b = await c.json();
-    update('threads', c.params.id, { ...(b.title !== undefined && { title: text(b.title, 80) }), ...(TRUST.includes(b.trust) && { trust: b.trust }), ...(b.pinned !== undefined && { pinned: b.pinned ? '1' : '' }), ...(b.project !== undefined && { project: b.project ? own('projects', c, text(b.project)).id : '' }) }); emit(c.user.id, 'changed', { what: 'threads' }); c.send(200, threadView(own('threads', c))); },
+    if (t.kind === 'chat' && !isPlain(t.agent_id) && (b.title !== undefined || b.project !== undefined)) fail(400, 'A chat with an agent keeps its name and place.');
+    update('threads', c.params.id, { ...changeModel(t, b), ...(b.title !== undefined && { title: text(b.title, 80) }), ...(TRUST.includes(b.trust) && { trust: b.trust }), ...(b.pinned !== undefined && { pinned: b.pinned ? '1' : '' }), ...(b.project !== undefined && { project: b.project ? own('projects', c, text(b.project)).id : '' }) }); emit(c.user.id, 'changed', { what: 'threads' }); c.send(200, threadView(own('threads', c))); },
   // A computer can come back under a new id, for example after a new installation. You open the session there, and it goes on there.
   async 'POST /api/threads/:id/computer'(c) { const t = own('threads', c); if (t.place !== 'device') fail(400, 'This session does not run on one of your computers.'); const id = text((await c.json()).deviceId, 60);
     if (id !== t.device_id) { if (online(t) || agentLoop.busy(t.id)) fail(409, `This session is open on ${t.device}.`); const on = await folderOn(c.user.id, id, t.cwd); closeCoder(t.id); apps.stop(t.id); closeTerminal(t.id); update('threads', t.id, { device_id: on.device_id, device: on.device, cwd: on.cwd }); emit(c.user.id, 'changed', { what: 'threads' }); }
     c.send(200, threadView(own('threads', c))); },
-  'DELETE /api/threads/:id'(c) { const t = own('threads', c); agentLoop.stopTurn(c.params.id); closeCoder(t.id); apps.stop(t.id); closeTerminal(t.id); run('DELETE FROM threads WHERE id=?', c.params.id); if (t.place === 'cloud') removeSandbox(t.id)?.catch((e) => console.error(e.message)); emit(c.user.id, 'changed', { what: 'threads' }); c.send(200, { ok: true }); },
+  'DELETE /api/threads/:id'(c) { const t = own('threads', c); agentLoop.stopTurn(c.params.id); dropTask(t.id); closeCoder(t.id); apps.stop(t.id); closeTerminal(t.id); run('DELETE FROM threads WHERE id=?', c.params.id); if (t.place === 'cloud') removeSandbox(t.id)?.catch((e) => console.error(e.message)); emit(c.user.id, 'changed', { what: 'threads' }); c.send(200, { ok: true }); },
   async 'POST /api/threads/:id/messages'(c) {
     const t = own('threads', c); const b = await c.json(); const content = text(b.content, 40_000); await reach(t);
     const files = (Array.isArray(b.files) ? b.files : []).slice(0, 8).map((f) => fileOf(c.user.id, f)).filter(Boolean).map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size }));
@@ -178,26 +184,26 @@ export const api = {
     if (agentLoop.answered(t.id)) emit(c.user.id, 'changed', { what: 'feed' });
     const m = agentLoop.say(t.id, content, { ...(b.setup && { setup: true }), ...(files.length && { files }), ...(b.voice && { voice: true, greeting: agentLoop.greeting(t.id) }), ...(b.think && { think: true }), ...(b.research && { research: true }) });
     emit(c.user.id, 'message', { threadId: t.id, message: m });
-    agentLoop.turn(t.id).catch((e) => console.error(e));
+    wake(t.id).catch((e) => console.error(e));
     c.send(200, m);
   },
   async 'POST /api/threads/:id/greet'(c) {
-    const t = own('threads', c); const b = await c.json(); const agent = get('SELECT * FROM agents WHERE id=?', t.agent_id); warmCall();
+    const t = own('threads', c); const b = await c.json(); const agent = get('SELECT * FROM agents WHERE id=?', t.agent_id); warmCall(agent);
     c.send(200, { text: await agentLoop.pickUp(t, agent, c.user.name, text(b.language, 12).replace(/[^\w-]/g, '') || 'en', c.signal) || 'Hi!' });
     agentLoop.prime(t.id); // it reads the chat while it says hello, so the first answer comes fast
   },
-  'POST /api/threads/:id/stop'(c) { own('threads', c); agentLoop.stopTurn(c.params.id); c.send(200, { ok: true }); },
-  async 'POST /api/threads/:id/retry'(c) { const t = own('threads', c); await reach(t); if (agentLoop.busy(t.id)) fail(409, 'This chat is still busy.'); const last = get('SELECT * FROM messages WHERE thread_id=? ORDER BY id DESC LIMIT 1', t.id); if (parse(last?.data).watch) fail(409, 'There is nothing to answer again here.'); if (t.engine) forget(t.id); if (last?.role === 'assistant') run('DELETE FROM messages WHERE id=?', last.id); emit(c.user.id, 'rewound', { threadId: t.id }); agentLoop.turn(t.id); c.send(200, { ok: true }); },
+  'POST /api/threads/:id/stop'(c) { own('threads', c); stopThread(c.params.id); c.send(200, { ok: true }); },
+  async 'POST /api/threads/:id/retry'(c) { const t = own('threads', c); await reach(t); if (agentLoop.busy(t.id)) fail(409, 'This chat is still busy.'); const last = get('SELECT * FROM messages WHERE thread_id=? ORDER BY id DESC LIMIT 1', t.id); if (parse(last?.data).watch) fail(409, 'There is nothing to answer again here.'); if (t.engine) forget(t.id); if (last?.role === 'assistant') run('DELETE FROM messages WHERE id=?', last.id); emit(c.user.id, 'rewound', { threadId: t.id }); wake(t.id).catch((e) => console.error(e)); c.send(200, { ok: true }); },
   async 'POST /api/threads/:id/edit'(c) {
     const t = own('threads', c); await reach(t); const b = await c.json(); const content = text(b.content, 40_000); await reach(t); if (!content) fail(400, 'Write a message first.'); if (agentLoop.busy(t.id)) fail(409, 'This chat is still busy.');
     const data = agentLoop.rewind(t, Number(b.messageId)) || fail(404, 'That message does not exist any more.');
-    const m = agentLoop.say(t.id, content, data); emit(c.user.id, 'rewound', { threadId: t.id }); agentLoop.turn(t.id).catch((e) => console.error(e)); c.send(200, m);
+    const m = agentLoop.say(t.id, content, data); emit(c.user.id, 'rewound', { threadId: t.id }); wake(t.id).catch((e) => console.error(e)); c.send(200, m);
   },
   async 'POST /api/approvals/:id'(c) { agentLoop.decide(c.user.id, c.params.id, (await c.json()).answer); c.send(200, { ok: true }); },
   'GET /api/search'(c) { const q = text(c.query.get('q'), 100); c.send(200, q.length < 2 ? [] : [...all("SELECT id,title,kind,agent_id AS agentId,'' AS text,updated AS created FROM threads WHERE user_id=? AND automation='' AND kind IN ('chat','code') AND instr(lower(title),lower(?))>0 ORDER BY updated DESC LIMIT 12", c.user.id, q), ...all("SELECT t.id,t.title,t.kind,t.agent_id AS agentId,substr(m.content,max(1,instr(lower(m.content),lower(?))-40),140) AS text,m.created FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.user_id=? AND t.automation='' AND instr(lower(m.content),lower(?))>0 ORDER BY m.id DESC LIMIT 30", q, c.user.id, q)].filter((x, i, l) => l.findIndex((y) => y.id === x.id) === i)); },
 
   // Projects: instructions and files that every chat in them knows
-  'GET /api/projects': (c) => c.send(200, all('SELECT p.id,p.name,p.updated,(SELECT COUNT(*) FROM threads t WHERE t.project=p.id) AS chats FROM projects p WHERE p.user_id=? ORDER BY p.updated DESC', c.user.id)),
+  'GET /api/projects': (c) => c.send(200, all('SELECT p.id,p.name,p.updated,p.instructions,p.files,(SELECT COUNT(*) FROM threads t WHERE t.project=p.id) AS chats FROM projects p WHERE p.user_id=? ORDER BY p.updated DESC', c.user.id).map((p) => ({ ...p, instructions: p.instructions.slice(0, 200), files: parse(p.files, []).length, agents: all('SELECT agent_id id,MAX(updated) at FROM threads WHERE project=? AND user_id=? GROUP BY agent_id ORDER BY at DESC', p.id, c.user.id).map((x) => x.id).filter((x) => !isPlain(x)).slice(0, 4) }))),
   async 'POST /api/projects'(c) { const name = text((await c.json()).name, 80); if (!name) fail(400, 'Give the project a name.'); const row = { id: id(), user_id: c.user.id, name, created: now(), updated: now() }; insert('projects', row); emit(c.user.id, 'changed', { what: 'projects' }); c.send(200, { id: row.id }); },
   'GET /api/projects/:id'(c) { const p = own('projects', c); c.send(200, { id: p.id, name: p.name, instructions: p.instructions, files: parse(p.files, []).map((f) => fileOf(c.user.id, f)).filter(Boolean).map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size })), threads: all('SELECT * FROM threads WHERE user_id=? AND project=? ORDER BY updated DESC LIMIT 200', c.user.id, p.id).map(threadView) }); },
   async 'PATCH /api/projects/:id'(c) {
@@ -212,19 +218,18 @@ export const api = {
   async 'POST /api/previews'(c) { const { html } = await c.json(2_000_000); if (typeof html !== 'string' || !html) fail(400, 'There is nothing to show.'); const key = id(); previews.set(key, { user: c.user.id, html }); if (previews.size > 50) previews.delete(previews.keys().next().value); c.send(200, { id: key }); },
   'GET /api/previews/:id'(c) { const p = previews.get(c.params.id); if (p?.user !== c.user.id) fail(404, 'This preview has closed. Open it again.'); c.bytes(Buffer.from(p.html), 'text/html; charset=utf-8', { 'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'" }); },
 
-  // Watching
+  // Tasks
   'GET /api/activity': (c) => { const u = c.user.id; c.send(200, {
     approvals: all("SELECT id,agent_id AS agentId,thread_id AS threadId,title,detail,repeatable FROM approvals WHERE user_id=? AND status='waiting' ORDER BY created", u).map((a) => ({ ...a, detail: parse(a.detail) })),
     feed: all('SELECT id,agent_id AS agentId,thread_id AS threadId,title,body,seen,need,schedule_id AS scheduleId,created FROM feed WHERE user_id=? ORDER BY need DESC,created DESC LIMIT 60', u).map((f) => ({ ...f, need: !!f.need })),
-    goals: all('SELECT id,agent_id AS agentId,thread_id AS threadId,title,status,note,updated FROM goals WHERE user_id=? ORDER BY updated DESC LIMIT 60', u),
+    goals: all('SELECT * FROM goals WHERE user_id=? ORDER BY updated DESC LIMIT 60', u).map(taskView),
     schedules: all('SELECT * FROM schedules WHERE user_id=? ORDER BY enabled DESC,next', u).map((s) => ({ id: s.id, agentId: s.agent_id, kind: s.kind, title: s.title, prompt: s.prompt, rule: parse(s.rule), when: agentLoop.describe(parse(s.rule)), next: s.next, last: s.last, enabled: !!s.enabled, note: s.note, outcome: s.outcome, until: s.until, nights: !!s.nights, fails: s.fails, busy: !!s.thread_id && agentLoop.busy(s.thread_id) })),
   }); },
   'POST /api/feed/seen'(c) { run('UPDATE feed SET seen=1 WHERE user_id=?', c.user.id); emit(c.user.id, 'changed', { what: 'seen' }); c.send(200, { ok: true }); },
   'POST /api/feed/:id/done'(c) { own('feed', c); update('feed', c.params.id, { need: 0, seen: 1 }); emit(c.user.id, 'changed', { what: 'feed' }); c.send(200, { ok: true }); },
   'DELETE /api/feed/:id'(c) { own('feed', c); run('DELETE FROM feed WHERE id=?', c.params.id); emit(c.user.id, 'changed', { what: 'feed' }); c.send(200, { ok: true }); },
   'GET /api/audit': (c) => c.send(200, all('SELECT a.id,a.tool,a.access,a.title,a.status,a.created,a.thread_id AS threadId,g.name AS agent FROM audit a LEFT JOIN agents g ON g.id=a.agent_id WHERE a.user_id=? ORDER BY a.id DESC LIMIT 200', c.user.id)),
-  async 'POST /api/goals'(c) { const b = await c.json(); const a = agentFor(c, b); const task = text(b.task, 8000); if (!task) fail(400, 'Describe the goal.'); const g = agentLoop.startGoal(a, text(b.title, 80) || task.slice(0, 60), task); c.send(200, { id: g.id, threadId: g.thread_id }); },
-  'POST /api/goals/:id/again'(c) { const g = own('goals', c); if (agentLoop.busy(g.thread_id)) fail(409, 'This goal is already running.'); agentLoop.say(g.thread_id, 'Continue from where you stopped and finish the goal.'); agentLoop.runGoal(g.id); c.send(200, { ok: true }); },
+  async 'POST /api/goals'(c) { const b = await c.json(); const a = agentFor(c, b); const task = text(b.task, 8000); if (!task) fail(400, 'Describe the goal.'); const g = startTask({ agent: a, title: text(b.title, 80) || task.slice(0, 60), text: task }); c.send(200, { id: g.id, threadId: g.thread_id }); },
   async 'POST /api/schedules'(c) { const b = await c.json(); c.send(200, planned(agentFor(c, b), { ...b, title: text(b.title, 80) || text(b.prompt, 60) }, b.kind === 'watch' ? 'watch' : 'do')); },
   async 'PATCH /api/schedules/:id'(c) {
     const s = own('schedules', c); const b = await c.json(); const o = {};
@@ -233,21 +238,20 @@ export const api = {
     update('schedules', s.id, o); emit(c.user.id, 'changed', { what: 'schedules' }); c.send(200, { ok: true });
   },
   'POST /api/schedules/:id/run'(c) { agentLoop.testSchedule(own('schedules', c)).catch((e) => console.error(e)); c.send(200, { ok: true }); },
+  // Paying without asking. Only here, only for somebody who is signed in to the app, and only with the yes of the dialog that says what it means.
+  async 'POST /api/agents/:id/pay'(c) { const a = realAgent(c); const b = await c.json(); if (typeof b.on !== 'boolean') fail(400, 'Say on or off.'); if (b.on && b.sure !== true) fail(400, 'Confirm this first.'); update('agents', a.id, { pay: b.on ? 1 : 0 });
+    insert('audit', { user_id: c.user.id, agent_id: a.id, thread_id: '', tool: 'pay_setting', access: 'owner', title: b.on ? 'Turned on paying without asking' : 'Turned off paying without asking', status: 'done', created: now() }); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, { pay: b.on }); },
   'DELETE /api/schedules/:id'(c) { const s = own('schedules', c); if (s.thread_id) agentLoop.stopTurn(s.thread_id); run('DELETE FROM schedules WHERE id=?', s.id); emit(c.user.id, 'changed', { what: 'schedules' }); c.send(200, { ok: true }); },
 
   // Files, pictures, voice
   async 'POST /api/files'(c) { const bytes = await c.raw(25_000_000); if (!bytes.length) fail(400, 'That file is empty.'); c.send(200, await saveFile(c.user.id, { name: decodeURIComponent(c.req.headers['x-name'] || 'file'), bytes, source: 'upload' })); },
-  'GET /api/files': (c) => c.send(200, all('SELECT id,name,mime,size,source,prompt,created FROM files WHERE user_id=? ORDER BY created DESC LIMIT 300', c.user.id)),
+  'GET /api/files': (c) => c.send(200, all("SELECT id,name,mime,size,source,prompt,created FROM files WHERE user_id=? AND agent_id='' AND source<>'part' ORDER BY created DESC LIMIT 300", c.user.id)),
   async 'GET /api/files/:id'(c) { const f = own('files', c); const safe = /^(image|audio)\//.test(f.mime); const b = await readFile(f.path).catch(() => fail(404, 'That file is gone.')); c.bytes(b, safe ? f.mime : 'application/octet-stream', { 'Cache-Control': 'private, max-age=31536000, immutable', 'Content-Security-Policy': "sandbox; default-src 'none'", 'Content-Disposition': `${safe && !c.query.has('download') ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}` }); },
-  async 'DELETE /api/files/:id'(c) { const f = own('files', c); run('DELETE FROM files WHERE id=?', f.id); await rm(f.path, { force: true }); await rm(`${f.path}.txt`, { force: true }); c.send(200, { ok: true }); },
-  async 'POST /api/images'(c) { const b = await c.json(); const prompt = text(b.prompt, 2000); if (!prompt) fail(400, 'Describe the picture.'); const [width, height] = b.shape === 'wide' ? [1152, 864] : b.shape === 'tall' ? [864, 1152] : [1024, 1024]; const refs = []; if (b.edit) refs.push(await readFile((fileOf(c.user.id, b.edit) || fail(404, 'That picture is gone.')).path)); c.send(200, await saveFile(c.user.id, { name: `${prompt.slice(0, 40).replace(/[^\w -]/g, '')}.png`, bytes: await image({ prompt, width, height, references: refs, signal: c.signal, meta: { userId: c.user.id } }), source: 'made', prompt })); },
-  async 'POST /api/speech'(c) { const b = await c.json(); const t = text(b.text, 2000); if (!t) fail(400, 'Nothing to say.'); const r = await speech({ text: t, voice: text(b.voice, 80), hint: text(b.hint, 600), language: text(b.language, 12).slice(0, 2).toLowerCase(), signal: c.signal, meta: { userId: c.user.id } }); c.bytes(r.bytes, r.mime, { ...(/^[a-z]{2}$/.test(r.language) && { 'X-Language': r.language }) }); },
+  async 'DELETE /api/files/:id'(c) { const f = own('files', c); if (f.agent_id) fail(400, 'Delete this file on the page of the agent.'); run('DELETE FROM files WHERE id=?', f.id); await rm(f.path, { force: true }); await rm(`${f.path}.txt`, { force: true }); run('DELETE FROM studio_pictures WHERE id=? AND user_id=?', f.id, c.user.id); c.send(200, { ok: true }); },
+  async 'POST /api/images'(c) { const b = await c.json(); const [width, height] = b.shape === 'wide' ? [1152, 864] : b.shape === 'tall' ? [864, 1152] : [1024, 1024]; c.send(200, await make(c.user.id, { prompt: text(b.prompt, 2000), ...(b.edit && { sources: [text(b.edit)], parent: text(b.edit) }) }, { width, height })); },
+  async 'POST /api/speech'(c) { const b = await c.json(); const t = text(b.text, 2000); if (!t) fail(400, 'Nothing to say.'); const r = await speech({ text: t, agent: b.agentId ? own('agents', c, text(b.agentId)) : undefined, voice: text(b.voice, 80), hint: text(b.hint, 600), language: text(b.language, 12).slice(0, 2).toLowerCase(), signal: c.signal, meta: { userId: c.user.id } }); c.bytes(r.bytes, r.mime, { ...(/^[a-z]{2}$/.test(r.language) && { 'X-Language': r.language }) }); },
   async 'POST /api/transcribe'(c) { c.send(200, { text: await transcribe({ bytes: await c.raw(25_000_000), mime: 'audio/wav', language: /^[a-z]{2}$/.test(c.query.get('language')) ? c.query.get('language') : undefined, signal: c.signal, meta: { userId: c.user.id } }) }); },
 
-  // The agent's browser
-  async 'GET /api/browser/:id/frame'(c) { const f = await browser.frame(own('agents', c)); c.bytes(f.bytes, 'image/jpeg', { 'X-Page': encodeURIComponent(f.url) }); },
-  async 'POST /api/browser/:id/input'(c) { try { await browser.input(own('agents', c), await c.json()); } catch (e) { fail(400, e.message.split('\n')[0]); } c.send(200, { ok: true }); },
-  async 'DELETE /api/browser/:id'(c) { own('agents', c); await browser.closeBrowser(c.params.id); c.send(200, { ok: true }); },
 
   // Code
   // The computers that have Qowdi open now, with the folders they opened there.
@@ -332,18 +336,21 @@ export const api = {
   async 'PATCH /api/settings'(c) {
     const b = await c.json();
     if (b.openrouterKey !== undefined) { const k = text(b.openrouterKey, 300); if (k && !/^sk-or-[\w-]+$/.test(k)) fail(400, 'An OpenRouter key starts with sk-or-.'); saveSecret('OPENROUTER_API_KEY', k); }
+    if (b.veniceKey !== undefined) { const k = text(b.veniceKey, 300); if (k) { if (!/^[\w.~-]{8,}$/.test(k)) fail(400, 'That is not a Venice key.'); await checkVenice(k); } saveSecret('VENICE_API_KEY', k); }
     if (b.githubToken !== undefined) { const k = text(b.githubToken, 300); if (k) { if (!/^[\w-]+$/.test(k)) fail(400, 'That is not a GitHub token.'); await github('/user', null, { token: k }); } saveSecret('GITHUB_TOKEN', k); }
     if (b.openrouter) { const p = {}; for (const k of ['chat', 'image', 'speech', 'transcribe', 'voice']) if (b.openrouter[k] !== undefined) { const v = text(b.openrouter[k], 120); if (!v || (k !== 'voice' && !v.includes('/'))) fail(400, 'Use a model id such as maker/model.'); p[k] = v; } saveConfig({ openrouter: p }); if (p.speech) await loadVoices().catch(() => {}); }
-    if (b.engine) { if (!['local', 'openrouter'].includes(b.engine)) fail(400, 'Unknown choice.'); if (b.engine === 'local' && !engineState().installed.chat) fail(400, 'No local model is installed yet. Install one first.'); if (b.engine === 'openrouter' && !secret('OPENROUTER_API_KEY')) fail(400, 'Add an OpenRouter key first.'); if (b.engine !== config.engine) { agentLoop.stopAllTurns(); saveConfig({ engine: b.engine }); await stopAll(); warm(); } }
+    if (b.live !== undefined) saveConfig({ live: cleanLive(b.live) });
+    if (b.venice) { const p = {}; for (const k of ['chat', 'image', 'edit', 'speech', 'transcribe', 'voice']) if (b.venice[k] !== undefined) { const v = text(b.venice[k], 120); if (!/^[\w.:~/ -]+$/.test(v)) fail(400, 'That is not the name of a model.'); p[k] = v; } if (p.speech && p.speech !== config.venice.speech) { await veniceVoices(p.speech).catch(() => {}); const list = config.voiceLists[voiceKey(p.speech)] || []; if (list.length && !list.includes(p.voice || config.venice.voice)) p.voice = list[0]; } saveConfig({ venice: p }); }
+    if (b.engine) { if (!['local', 'openrouter', 'venice'].includes(b.engine)) fail(400, 'Unknown choice.'); if (b.engine === 'local' && !engineState().installed.chat) fail(400, 'No local model is installed yet. Install one first.'); if (isCloud(b.engine)) needKey(b.engine); if (b.engine !== config.engine) { agentLoop.stopAllTurns(); saveConfig({ engine: b.engine }); await stopAll(); warm(); } }
     if (b.memory) { if (!['full', 'balanced', 'low'].includes(b.memory)) fail(400, 'Unknown choice.'); if (b.memory !== config.memory) { const again = 'low' === b.memory || 'low' === config.memory; if (again) agentLoop.stopAllTurns(); saveConfig({ memory: b.memory }); if (again) await stopAll(); warm(); } }
     if (b.partner !== undefined) { const p = b.partner && partners(c.user.id).find((x) => (x.on ? `${x.kind}@${x.on}` : x.kind) === b.partner); if (b.partner && !p) fail(400, 'That is not installed there, or that computer is offline.'); saveConfig({ partner: b.partner || '', partnerOn: p?.name || '' }); }
     for (const [k, list, what] of [['partnerModel', 'models', 'model'], ['partnerEffort', 'efforts', 'effort']]) if (b[k] !== undefined) { if (!config.partner) fail(400, 'Choose Claude, Codex or OpenCode first.'); const all = (await partnerModels(c.user.id).catch((e) => fail(409, e.message)))[list]; if (!all.some((x) => x.id === b[k])) fail(400, all.length ? `Choose one of: ${all.map((x) => x.id).join(', ')}.` : 'There is nothing to choose here.'); const kind = config.partner.split('@')[0]; saveConfig({ partnerModels: { [kind]: { ...config.partnerModels[kind], [what]: b[k] } } }); }
     if (b.welcome === false) saveConfig({ welcome: false });
     if (typeof b.lan === 'boolean') await setLan(b.lan).catch((e) => fail(500, `Could not open the door: ${e.message}`));
-    if (config.engine === 'openrouter') await loadVoices().catch(() => {});
+    if (typeof b.advanced === 'boolean') saveConfig({ advanced: b.advanced }); if (b.uses) saveConfig({ uses: usesFrom(c.user.id, b.uses) }); if (b.uses || typeof b.advanced === 'boolean') { warm(); emitAll('changed', { what: 'threads' }); }
+    await learnVoices();
     emit(c.user.id, 'changed', { what: 'status' }); c.send(200, await status(c.user.id));
   },
-  async 'GET /api/partner/models'(c) { if (!config.partner) fail(404, 'Choose Claude, Codex or OpenCode first.'); c.send(200, await partnerModels(c.user.id).catch((e) => fail(409, e.message))); },
   async 'POST /api/memory/free'(c) { if (!await freeMemory()) fail(409, 'The model is working. Try again when it is done.'); emitAll('changed', { what: 'status' }); c.send(200, {}); },
   async 'GET /api/openrouter/models'(c) { const kind = c.query.get('kind') || 'chat'; const q = { image: '?output_modalities=image', speech: '?output_modalities=speech', transcribe: '?output_modalities=transcription' }[kind] || ''; const r = await fetch(`https://openrouter.ai/api/v1/models${q}`, { signal: AbortSignal.timeout(15_000) }); if (!r.ok) fail(502, 'OpenRouter did not answer.'); const d = await r.json(); c.send(200, d.data.filter((m) => !/^~|:batch$/.test(m.id) && (kind !== 'chat' || m.supported_parameters?.includes('tools'))).map((m) => ({ id: m.id, name: m.name, input: Number(m.pricing?.prompt) * 1e6, output: Number(m.pricing?.completion) * 1e6, voices: m.supported_voices || undefined }))); },
   'POST /api/playground': (c) => platform['POST /v1/chat/completions'](c),
@@ -359,7 +366,7 @@ export const api = {
   'POST /api/restart'(c) { if (!restart()) fail(503, 'This Qowdi cannot restart itself.'); c.send(200, { ok: true }); },
   // Installing local models and the browser from the app
   async 'GET /api/parts'(c) { c.send(200, await offer()); },
-  async 'POST /api/parts'(c) { const { parts } = await c.json(); begin(Array.isArray(parts) ? parts : [], () => emitAll('changed', { what: 'status' })); c.send(200, await offer()); },
+  async 'POST /api/parts'(c) { const { parts } = await c.json(); if (downloading()) fail(409, 'A model is still coming in. Wait until it is done, or pause it in Settings, Models.'); begin(Array.isArray(parts) ? parts : [], () => { emitAll('changed', { what: 'status' }); resumeDownloads(); }); c.send(200, await offer()); },
   async 'DELETE /api/parts'(c) { halt(); c.send(200, await offer()); },
   'GET /api/downloads': (c) => c.send(200, { mac: command(c), terminal: terminalCommand(c), phone: phoneApp() }),
   async 'GET /api/downloads/terminal'(c) { const file = terminalFor(c.query.get('platform') || ''); if (!file) fail(404, 'There is no terminal app for that computer here.'); c.bytes(await readFile(file), 'application/octet-stream', { 'Content-Disposition': 'attachment; filename="qowdi"' }); },

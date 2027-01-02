@@ -1,4 +1,4 @@
-import { sentences, spoken } from './voice.js';
+import { LIVE_RATE, fromPcm, makeEar, pcm, resample, sentences, spoken } from './voice.js';
 
 // The conversation in a call: who speaks when, and what counts as something you said. No screen and no sound in here, so it can be tested.
 // line: { play(audio, mouth), volume?(0..1) }, voice(text, signal) -> { audio, language }, hear(blob, language) -> text, send(text) -> message id, stop()
@@ -68,7 +68,44 @@ export function makeTalk({ line, voice, hear, send, stop, show, caption, mouth =
       if (s.after === Infinity) { if (!s.finished) s.early.push(() => talk.message(id, running, error)); return; } if (id <= s.after || running) return;
       s.finished = true; if (error) trouble(new Error(error)); const rest = s.buffer; s.buffer = ''; say(rest); pump();
     },
+    follow(id) { s.after = id; }, // what comes after this message is spoken too: the answer to a question from before this talk
     close() { s.closed = true; hush(); },
   };
   return talk;
+}
+
+// The same call with a live model: it decides itself who speaks when. Your voice goes up in small pieces, its voice comes down in `event`s (see server/live.js).
+// line: { rate, stream(), volume? }, send(bytes), heard(item, ms)
+export function makeLive({ line, send, heard, show, caption, mouth = () => {}, trouble = () => {}, started = () => {} }) {
+  const s = { state: '', on: false, hearing: false, near: false, busy: true, closed: false, items: new Map(), shown: '', out: [], sending: false, kept: [] }; const fit = resample(line.rate, LIVE_RATE);
+  const settle = () => { if (!s.on || s.closed) return; const v = s.hearing || s.near ? 'hearing' : tape.playing() ? 'talking' : s.busy ? 'thinking' : 'listening'; if (v !== s.state) { s.state = v; show(v); } };
+  // The words on the screen follow the voice: the sentence it is at now.
+  const moved = (item, ms) => { const i = s.items.get(item); if (!i) return; const at = i.text.length * Math.min(1, ms / (i.ms || 1)); let n = 0; for (const t of i.text.match(/[^.!?…]+[.!?…]*\s*/g) || []) { n += t.length; if (n >= at) { if (t.trim() !== s.shown) { s.shown = t.trim(); caption({ text: s.shown }); } return; } } };
+  const tape = line.stream({ level: mouth, moved, idle: settle });
+  const ear = makeEar({ rate: line.rate, speaking: () => tape.playing(0.3), onStart() { s.near = true; line.volume?.(0.25); settle(); }, onEnd() { s.near = false; line.volume?.(1); settle(); } });
+  const push = async () => {
+    if (s.sending) return; s.sending = true;
+    while (!s.closed && s.out.reduce((n, c) => n + c.length, 0) >= LIVE_RATE / 10) { const list = s.out; s.out = []; const all = new Int16Array(list.reduce((n, c) => n + c.length, 0)); let at = 0; for (const c of list) { all.set(c, at); at += c.length; } try { await send(all.buffer); } catch { /* when the call is over, the other side says so */ } }
+    s.sending = false;
+  };
+  const up = (chunk) => { s.out.push(pcm(fit(chunk))); push(); };
+  return {
+    state: () => s.state,
+    // While it speaks, the line gets silence until someone really talks; else it would hear and interrupt itself.
+    mic(chunk) {
+      if (!s.on || s.closed) return; ear(chunk); if (s.near || !tape.playing(0.3)) { for (const c of s.near ? s.kept : []) up(c); s.kept = []; up(chunk); return; }
+      s.kept.push(chunk); if (s.kept.length * chunk.length > line.rate * 0.6) s.kept.shift(); up(new Float32Array(chunk.length));
+    },
+    quiet() { ear.end(); }, // muted
+    event(e) {
+      if (s.closed) return;
+      if (e.t === 'sound') { if (!s.on) { s.on = true; started(); } const sound = fromPcm(e.data); const i = s.items.get(e.item) || s.items.set(e.item, { text: '', ms: 0 }).get(e.item); i.ms += sound.length / LIVE_RATE * 1000; tape.add(e.item, sound); }
+      else if (e.t === 'said') { const i = s.items.get(e.item) || s.items.set(e.item, { text: '', ms: 0 }).get(e.item); i.text += e.text; }
+      else if (e.t === 'you') { if (!tape.playing()) { s.shown = ''; caption({ text: e.text, soft: true }); } }
+      else if (e.t === 'hear') s.hearing = e.on; else if (e.t === 'busy') s.busy = e.on; else if (e.t === 'trouble') trouble(new Error(e.message));
+      else if (e.t === 'hush') { for (const h of tape.cut()) heard(h.item, h.ms); line.volume?.(1); }
+      settle();
+    },
+    close() { s.closed = true; tape.cut(); line.volume?.(1); },
+  };
 }

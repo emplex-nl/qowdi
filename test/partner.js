@@ -17,6 +17,7 @@ const DO = {
       const call = { toolCallId: 'run', kind: 'execute', title: 'ls', rawInput: { command: 'ls -a' } }; say({ sessionUpdate: 'tool_call', status: 'pending', ...call }); const pick = await may(call);
       say({ sessionUpdate: 'tool_call_update', toolCallId: 'run', status: pick === 'yes' ? 'completed' : 'failed', content: [{ type: 'content', content: { type: 'text', text: '```console\na.txt\n```' } }] }); talk(`Picked ${pick}.`, 'after');
     } else talk(`${kind} ${asked} ${mode || chosen.mode || ''} [${text}]${chosen.model === 'default' ? '' : ` ${chosen.model} ${chosen.effort}`}`);
+    if (text.includes('FULL')) say({ sessionUpdate: 'usage_update', used: 42_000, size: 200_000, cost: { amount: 0.42, currency: 'USD' } });
     return { stopReason: 'end_turn' };
   },
 };

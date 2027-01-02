@@ -212,7 +212,7 @@ const asks = (threadId) => !!get("SELECT 1 FROM approvals WHERE thread_id=? AND 
 function next() {
   // One at a time, and the owner's own chats go first, for up to ten minutes. One that waits for an OK does not hold up the rest.
   const going = all("SELECT thread_id FROM mail_runs WHERE status='working'").map((x) => x.thread_id); if (open.size >= OPEN || [...going].some((t) => !asks(t))) return;
-  const r = get("SELECT * FROM mail_runs WHERE status='waiting' ORDER BY created LIMIT 1"); if (r && (r.created < now() - POLITE || !busyThreads().some((t) => !asks(t)))) work(r);
+  const r = get("SELECT * FROM mail_runs WHERE status='waiting' ORDER BY created LIMIT 1"); if (r && (r.created < now() - POLITE || !busyThreads(true).some((t) => !asks(t)))) work(r);
 }
 async function tick() {
   if (off) return; try { next(); } catch (e) { console.error('Mail:', e.message); }

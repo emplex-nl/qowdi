@@ -307,6 +307,9 @@ func modelLine(s J) string {
 	if s.S("engine") == "openrouter" {
 		return s.O("models").O("openrouter").S("chat") + " · OpenRouter"
 	}
+	if s.S("engine") == "venice" {
+		return s.O("models").O("venice").S("chat") + " · Venice"
+	}
 	n := s.O("models").O("local").O("chat").S("name")
 	if n == "" {
 		return "No model installed"
@@ -605,6 +608,9 @@ func (u *ui) event(e J) tea.Cmd {
 			u.commit(p, p.put+n)
 		}
 	case "message":
+		if m := e.O("message"); m.S("role") == "assistant" && !m.B("running") {
+			go u.talk.c.seen(u.talk.thread.S("id"))
+		}
 		return u.show(e.O("message"), false)
 	case "approval":
 		return u.sync(false)

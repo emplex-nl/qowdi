@@ -9,7 +9,7 @@ import test from 'node:test';
 const skip = !process.env.QOWDI_ONLINE || process.platform !== 'darwin';
 test('agents read in the light browser, and Chromium takes over where it must', { skip, timeout: 90_000 }, async () => {
   process.env.QOWDI_HOME = mkdtempSync(join(tmpdir(), 'qowdi-light-')); symlinkSync(join(homedir(), '.qowdi', 'browsers'), join(process.env.QOWDI_HOME, 'browsers'));
-  const { need } = await import('../server/fetch.js'); await need('lightpanda'); const { act, closeAll, closeBrowser, frame } = await import('../server/browser.js'); const { openLight } = await import('../server/light.js');
+  const { need } = await import('../server/fetch.js'); await need('lightpanda'); const { act, closeAll, closeBrowser, session } = await import('../server/browser.js'); const { openLight } = await import('../server/light.js');
   const a = { id: 'a', user_id: 'u' }; const b = { id: 'b', user_id: 'u' }; const all = () => execFileSync('ps', ['-axo', 'ppid=,rss=,command='], { encoding: 'utf8' }).split('\n'); const chrome = () => all().some((l) => l.includes(join(process.env.QOWDI_HOME, 'profiles')));
   try {
     const t = Date.now(); const first = await act.open(a, { url: 'https://example.com/' }); assert.match(first, /Example Domain/); assert.match(first, /\[1\] link/); assert.ok(!chrome()); console.log('first page', Date.now() - t, 'ms');
@@ -25,7 +25,7 @@ test('agents read in the light browser, and Chromium takes over where it must', 
     assert.match(await act.open(a, { url: 'https://github.com/login' }), /password/i); assert.ok(chrome()); await closeBrowser('a'); await act.open(a, { url: 'https://github.com/about' }); assert.ok(chrome());
     await closeBrowser('a'); await act.open(a, { url: 'https://example.com/' }); await new Promise((r) => setTimeout(r, 500)); assert.ok(!chrome());
     // Watching shows the same page
-    const f = await frame(a); assert.equal(f.url, 'https://example.com/'); assert.ok(f.bytes.length > 2000); assert.ok(chrome());
+    const s = await session(a, true); assert.equal(s.page.url(), 'https://example.com/'); assert.ok(chrome());
     // A page that shows nothing in the light browser is tried in Chromium
     await closeBrowser('a'); await new Promise((r) => setTimeout(r, 500)); assert.ok(!chrome()); await act.open(b, { url: 'https://www.coolblue.nl/' }); assert.ok(chrome());
   } finally { await closeAll(); }

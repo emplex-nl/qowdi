@@ -1,0 +1,98 @@
+// Everything around the picture: what there is to do today, the shop, the book, the agents. Ordinary app parts, no game menus.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Segmented } from '@lobehub/ui';
+import { Face } from '../Face.jsx';
+import { go } from '../lib.js';
+import { Btn, Choose, Nothing, Sheet, Tick } from '../ui.jsx';
+import { hasItem, item } from './items.js';
+import { thanks } from './lines.js';
+import { THINGS, plots } from './map.js';
+import { LOOKS, gardener } from './people.js';
+import { BONDS, BOOK, CROPS, DECOR, FISH, GOODS, HOUR, INSECTS, TREES, UPGRADES, bedOf, buyDecor, buySeed, canSow, dayOf, deliver, favourite, fits, fruitOn, gather, give, heartsOf, isGlass, lasts, levelOf, lifeOf, minsLeft, nameOf, openParcel, payFor, plotNow, plotOpen, ripe, seasonOf, sell, skyOf, thirsty, treeThere, upgrade, weatherAt, xpFor } from './rules.js';
+import { decor } from './scene.js';
+
+const SKY = { sun: 'Clear', cloud: 'Cloudy', rain: 'Rain', fog: 'Fog', wind: 'Windy', snow: 'Snow' }; const big = (w) => w[0].toUpperCase() + w.slice(1); const clock = (h) => new Date(2000, 0, 1, Math.floor(h), Math.round((h % 1) * 60)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+// Decor is drawn on a whole tile; in a list only the thing itself counts
+const trimmed = {}; const trim = (id) => trimmed[id] ||= (() => { const im = decor(id, 'summer', 1).im; const { width: w, height: h } = im; const d = im.getContext('2d').getImageData(0, 0, w, h).data; let a = w, b = h, c = 0, e = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 90) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); e = Math.max(e, y); } const n = Math.max(18, c - a + 1, e - b + 1); const out = document.createElement('canvas'); out.width = out.height = n; out.getContext('2d').drawImage(im, a, b, c - a + 1, e - b + 1, Math.floor((n - c + a - 1) / 2), Math.floor((n - e + b - 1) / 2), c - a + 1, e - b + 1); return out; })();
+export function Pic({ id, dark, size = 36, im }) { const ref = useRef(null); useEffect(() => { const from = im || (hasItem(id) ? item(id) : DECOR[id] ? trim(id) : null); const c = ref.current; if (!from || !c) return; c.width = from.width; c.height = from.height; const g = c.getContext('2d'); g.drawImage(from, 0, 0); if (dark) { g.globalCompositeOperation = 'source-in'; g.fillStyle = '#8888'; g.fillRect(0, 0, c.width, c.height); } }, [id, dark, im]); return <span className="gpic" style={{ width: size, height: size }} aria-hidden="true"><canvas ref={ref} /></span>; }
+export const Coins = ({ n }) => <span className="gcoins"><Pic id="coin" size={18} />{n}<span className="sr"> coins</span></span>;
+const Tabs = ({ label, value, onChange, options }) => <div className="gtabs" role="group" aria-label={label}><Segmented block value={value} onChange={onChange} options={options.map(([value, label]) => ({ value, label }))} /></div>;
+const Row = ({ id, title, text, children, im }) => <li className="row gline">{(id || im) && <Pic id={id} im={im} />}<span className="grow"><strong>{title}</strong>{text && <small className="muted">{text}</small>}</span>{children}</li>;
+const wished = (s) => { const w = {}; for (const o of s.day.orders || []) if (!o[3]) w[o[1]] = (w[o[1]] || 0) + o[2]; return w; };
+
+export function Today({ s, act, agents, onClose, world, sound }) {
+  const now = Date.now(); const [got, setGot] = useState(null); const orders = s.day.orders || []; const who = (id) => agents.find((a) => a.id === id);
+  return <Sheet title="Today" onClose={onClose}>
+    {got ? <div className="row gline"><Pic id={got.icon} size={44} /><span className="grow"><strong>{got.say}</strong><small className="muted">From the parcel. The next one comes tomorrow.</small></span></div>
+      : s.day.gift ? null : <ul className="list"><Row id="parcel" title="A parcel at the gate" text="There is one every day."><Btn main type="button" onClick={() => { const r = act((d) => openParcel(d, Date.now())); if (r.ok) { sound.play('good'); setGot(r); } }}>Open</Btn></Row></ul>}
+    <section className="stack"><h3>Wishes</h3>{orders.length ? <ul className="list">{orders.map((o, i) => { const a = who(o[0]); const have = s.bag[o[1]] || 0; return <li key={`${o[0]}${o[1]}`} className="row gline"><Pic id={o[1]} /><span className="grow"><strong>{o[2]} × {nameOf(o[1])}</strong><small className="muted">{a ? a.name : 'Someone'}, {o[3] ? 'thank you!' : `you have ${have}`}</small></span>{o[3] ? <span className="muted">Done</span> : <><Coins n={payFor(o)} /><Btn type="button" disabled={have < o[2]} onClick={() => { const r = act((d) => deliver(d, i)); if (r.ok) { sound.play('coin'); world()?.love(o[0], thanks(false)); } }}>Give</Btn></>}</li>; })}</ul> : <p className="muted">With agents in the garden there are new wishes every day.</p>}</section>
+    <p className="muted">{big(seasonOf(now, s.south))}, {SKY[weatherAt(now, s.south)].toLowerCase()}. New wishes come tomorrow. What you did not get to simply goes, without a fuss.</p>
+  </Sheet>;
+}
+
+export function Shop({ s, act, start = 'sell', onClose, sound, decorate }) {
+  const [tab, setTab] = useState(start); const [why, setWhy] = useState(''); const level = levelOf(s.xp); const season = seasonOf(Date.now(), s.south); const want = wished(s); const doIt = (f) => { const r = act(f); setWhy(r.ok ? '' : r.say); sound.play(r.ok ? 'coin' : 'no'); };
+  const goods = Object.keys(GOODS).filter((k) => s.bag[k]); const seeds = Object.entries(CROPS).sort(([, a], [, b]) => a.level - b.level || b.in.includes(season) - a.in.includes(season)); const decorThings = Object.entries(DECOR).filter(([, d]) => !d.in || d.in.includes(season));
+  return <Sheet title="Shop" onClose={onClose} width={600}>
+    <div className="row"><span className="grow muted">Garden level {level}</span><Coins n={s.coins} /></div><Tabs label="Part of the shop" value={tab} onChange={(t) => { setTab(t); setWhy(''); }} options={[['sell', 'Sell'], ['seeds', 'Seeds'], ['decor', 'Decor'], ['tools', 'Tools']]} />
+    <p className="bad" role="status">{why}</p>
+    {tab === 'sell' && (goods.length ? <ul className="list">{goods.map((k) => <Row key={k} id={k} title={`${s.bag[k]} × ${nameOf(k)}`} text={`${GOODS[k].sell} each${want[k] ? `, wanted today: ${want[k]}` : ''}`}><Btn type="button" aria-label={`Sell one ${nameOf(k)}`} onClick={() => doIt((d) => sell(d, k, 1))}>Sell 1</Btn>{s.bag[k] > 1 && <Btn type="button" aria-label={`Sell all ${nameOf(k)}`} onClick={() => doIt((d) => sell(d, k, 999))}>All</Btn>}</Row>)}</ul> : <Nothing>Your basket is empty. Harvest, fish or pick something up first.</Nothing>)}
+    {tab === 'seeds' && <ul className="list">{seeds.map(([k, c]) => <Row key={k} id={k} title={c.name} text={`${level < c.level ? `From garden level ${c.level}` : `Ripe in ${lasts(c.mins)}, sells for ${c.sell}`}${c.in.includes(season) ? '' : ', greenhouse only now'}${s.seeds[k] ? `, you have ${s.seeds[k]}` : ''}`}>{level >= c.level && <><Btn type="button" disabled={s.coins < c.price} aria-label={`Buy one ${c.name} seed for ${c.price} coins`} onClick={() => doIt((d) => buySeed(d, k, 1))}>{c.price}</Btn><Btn type="button" disabled={s.coins < c.price * 5} aria-label={`Buy five ${c.name} seeds for ${c.price * 5} coins`} onClick={() => doIt((d) => buySeed(d, k, 5))}>5 for {c.price * 5}</Btn></>}</Row>)}</ul>}
+    {tab === 'decor' && <><ul className="list">{decorThings.map(([k, d]) => <Row key={k} id={k} title={d.name} text={s.stock[k] ? `${s.stock[k]} in the shed` : ''}><Btn type="button" disabled={s.coins < d.price} aria-label={`Buy ${d.name} for ${d.price} coins`} onClick={() => doIt((q) => buyDecor(q, k))}>{d.price}</Btn></Row>)}</ul>{Object.keys(s.stock).length > 0 && <div className="ends"><Btn main type="button" onClick={decorate}>Put things down</Btn></div>}</>}
+    {tab === 'tools' && <ul className="list">{Object.entries(UPGRADES).map(([k, u]) => { const step = u.steps[s.up[k] || 0]; return <Row key={k} title={u.name} text={step ? step[1] : 'As good as it gets'}>{step && <Btn type="button" disabled={s.coins < step[0]} aria-label={`${u.name}, ${step[0]} coins`} onClick={() => doIt((d) => upgrade(d, k))}>{step[0]}</Btn>}</Row>; })}</ul>}
+  </Sheet>;
+}
+
+export function Seeds({ s, plot, onPick, onShop, onClose }) {
+  const season = seasonOf(Date.now(), s.south); const l = Object.keys(s.seeds).filter((k) => CROPS[k]).map((k) => [k, canSow(s, k, plot, season)]).sort((a, b) => !!a[1] - !!b[1]);
+  return <Sheet title="What shall we sow?" onClose={onClose} width={440}>{l.length ? <ul className="list">{l.map(([k, no]) => <Row key={k} id={k} title={`${CROPS[k].name}, ${s.seeds[k]} left`} text={no || `Ripe in ${lasts(CROPS[k].mins)} with enough water`}><Btn type="button" disabled={!!no} aria-label={`Sow ${CROPS[k].name}`} onClick={() => onPick(k)}>Sow</Btn></Row>)}</ul> : <Nothing>You have no seeds left.</Nothing>}<div className="ends"><Btn type="button" onClick={onShop}>Buy seeds</Btn></div></Sheet>;
+}
+
+export function Book({ s, onClose }) {
+  const [tab, setTab] = useState(BOOK[0][0]); const list = BOOK.find(([n]) => n === tab)[1]; const all = BOOK.reduce((n, [, l]) => n + Object.keys(l).length, 0); const have = BOOK.reduce((n, [, l]) => n + Object.keys(l).filter((k) => s.book[k]).length, 0);
+  const when = (x) => `${x.in.length > 3 ? 'All year' : x.in.map(big).join(', ')}${x.at && x.at !== 'any' ? `, ${{ day: 'by day', night: 'at night', dim: 'at dawn and dusk' }[x.at]}` : ''}`;
+  return <Sheet title="Garden book" onClose={onClose} width={640}><p className="muted">{have} of {all} found</p><Tabs label="Chapter" value={tab} onChange={setTab} options={BOOK.map(([n]) => [n, n])} />
+    <ul className="gbook">{Object.entries(list).map(([k, x]) => { const b = s.book[k]; return <li key={k} className={b ? '' : 'no'}><Pic id={k} dark={!b} size={54} /><strong>{b ? x.name : 'Not found yet'}</strong><small className="muted">{b ? `${b[0]} ${tab === 'Insects' ? 'seen' : 'so far'}` : when(x)}</small></li>; })}</ul></Sheet>;
+}
+
+const Hearts = ({ n }) => <span className="ghearts" role="img" aria-label={`Friendship ${n} of 10`}>{Array.from({ length: 10 }, (_, i) => <Pic key={i} id="heart" dark={i >= n} size={18} />)}</span>;
+export function Friend({ a, s, act, onClose, world, sound }) {
+  const [give_, setGive] = useState(false); const [why, setWhy] = useState(''); const sky = skyOf(Date.now(), s.south); const l = lifeOf(a, sky); const h = heartsOf(s.friends[a.id], a.worked); const given = s.friends[a.id]?.gift === dayOf(Date.now()); const bag = Object.keys(s.bag).filter((k) => CROPS[k] || GOODS[k]);
+  const extra = [a.goals && `${a.goals} ${a.goals === 1 ? 'goal' : 'goals'} under way`, a.plans && `${a.plans} planned${a.next ? `, next ${new Date(a.next).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}`].filter(Boolean).join('. ');
+  return <Sheet title={a.name} onClose={onClose} width={460}>
+    <div className="row gwho"><Face look={{ shape: a.shape, color: a.color }} name={a.name} size={64} state={l.mood === 'sleeps' ? 'sleeping' : 'idle'} /><span className="grow"><strong>{l.says}</strong>{extra && <small className="muted">{extra}</small>}<small className="muted">{BONDS[h]}{h >= 3 ? `, loves ${nameOf(favourite(a.id)).toLowerCase()}` : ''}</small><Hearts n={h} /></span></div>
+    <p className="muted">You become friends by working together in your chats. A daily hello and a present help too.</p>{why && <p role="status">{why}</p>}
+    {give_ && <ul className="list">{bag.map((k) => <Row key={k} id={k} title={nameOf(k)} text={`You have ${s.bag[k]}`}><Btn type="button" aria-label={`Give ${nameOf(k)}`} onClick={() => { const r = act((d) => give(d, a.id, k, Date.now())); setGive(false); setWhy(r.ok ? '' : r.say); if (r.ok) { sound.play('good'); const t = thanks(r.love); setWhy(`"${t}"`); world()?.love(a.id, t); } }}>Give</Btn></Row>)}</ul>}
+    <div className="ends">{!give_ && <Btn type="button" disabled={given || !bag.length} onClick={() => setGive(true)}>{given ? 'Present given today' : bag.length ? 'Give a present' : 'Nothing to give yet'}</Btn>}<Btn main type="button" onClick={() => go(a.open)}>{l.mood === 'asks' ? 'Answer' : 'Open chat'}</Btn></div>
+  </Sheet>;
+}
+
+export function Me({ s, act, onClose }) {
+  const [dir, setDir] = useState('down'); const im = useMemo(() => gardener(s.me, dir, 'stand', 0).im, [s.me, dir]); const set = (k) => (v) => act((d) => { d.me[k] = v; return { ok: true }; });
+  return <Sheet title="Your gardener" onClose={onClose} width={440}><button type="button" className="gme" aria-label="Turn around" onClick={() => setDir({ down: 'right', right: 'up', up: 'left', left: 'down' }[dir])}><Pic im={im} id="me" size={144} /></button>
+    {[['Hat', 'hat', Object.entries(LOOKS.hat)], ['Shirt', 'shirt', Object.entries(LOOKS.shirt)], ['Hair', 'hair', Object.entries(LOOKS.hair)], ['Skin', 'skin', LOOKS.skin.map((l, i) => [i, l])]].map(([label, k, options]) => <div key={k} className="row glook"><span>{label}</span><Choose label={label} options={options} value={s.me[k]} onChange={set(k)} /></div>)}</Sheet>;
+}
+
+export function SkyBook({ s, onClose }) {
+  const now = Date.now(); const sky = skyOf(now, s.south); const season = seasonOf(now, s.south); const next = [0, 1, 2, 3, 4].map((i) => now + i * 3 * HOUR); const out = (l) => Object.entries(l).filter(([k, x]) => fits(x, season, sky.part) && !s.book[k]).length;
+  return <Sheet title="The sky" onClose={onClose} width={440}><p>{big(season)}. The sun comes up at {clock(sky.rise)} and goes down at {clock(sky.set)}.</p><ul className="list">{next.map((t, i) => <li key={t} className="row"><span className="grow">{i ? `From ${String(Math.floor(new Date(t).getHours() / 3) * 3).padStart(2, '0')}:00` : 'Now'}</span><span>{SKY[weatherAt(t, s.south)]}</span></li>)}</ul><p className="muted">Not in your book yet and out right now: {out(INSECTS)} insects and {out(FISH)} fish. The weather here is made up. It waters the beds all the same.</p></Sheet>;
+}
+
+export const Help = ({ onClose, first }) => <Sheet title={first ? 'Welcome to your garden' : 'How it works'} onClose={onClose} width={500}>
+  <p>Your agents live here. They wander when they are free, get to work when they work, and wave when they need your answer.</p>
+  <ul className="glist"><li><strong>Walk</strong> by tapping a spot, or with the arrow keys or W A S D. Space does what the button says.</li><li><strong>Grow</strong> something: tap a bed, sow, water. Dry plants grow a little slower. Nothing ever dies, so stay away as long as you like.</li><li><strong>Look around</strong> by dragging. Pinch, or press + and -, to come closer.</li><li><strong>Fish</strong> from the jetty, catch insects to write them down, and pick up what sparkles.</li><li><strong>Everything as a list</strong> is in the menu, if you would rather not walk.</li></ul>
+  <p className="muted">The garden follows the clock and the calendar of this device. It only knows the names and the state of your agents, never what is said in a chat.</p><div className="ends"><Btn main type="button" onClick={onClose}>{first ? 'Start' : 'Close'}</Btn></div></Sheet>;
+
+// The same garden without the picture: who is doing what, and every deed as a button
+export function ListView({ s, agents, act, world, onClose, open, say }) {
+  const now = Date.now(); const sky = skyOf(now, s.south); const beds = ['b0', 'b1', 'b2', 'b3', 'g0'].filter((b) => plotOpen(s, `${b}0`)); const w = world(); const finds = w?.finds() || []; const bugs = w?.insects() || []; const [, again] = useState(0); useEffect(() => { const t = setInterval(() => again((n) => n + 1), 5000); return () => clearInterval(t); }, []);
+  const doing = (f) => () => { f(); setTimeout(() => again((n) => n + 1), 60); };
+  return <aside className="glistview" aria-label="The garden as a list"><div className="row"><h2 className="grow">The garden as a list</h2><Btn type="button" onClick={onClose}>Close</Btn></div>
+    <section><h3>Agents</h3><ul>{agents.map((a) => { const l = lifeOf(a, sky); return <li key={a.id} className="row"><Face look={{ shape: a.shape, color: a.color }} size={32} /><span className="grow"><strong>{a.name}</strong><small className="muted">{l.says}</small></span>{l.mood === 'asks' ? <Btn main type="button" aria-label={`Answer ${a.name}`} onClick={() => go(a.open)}>Answer</Btn> : <Btn type="button" aria-label={`Visit ${a.name}`} onClick={() => { w?.greet(a.id); open('agent', a.id); }}>Visit</Btn>}</li>; })}{!agents.length && <li className="muted">No agents yet.</li>}</ul></section>
+    {beds.map((b) => { const keys = Object.keys(plots).filter((k) => bedOf(k) === b && plotOpen(s, k)); const dry = keys.find((k) => s.plots[k] && thirsty(plotNow(s, k, now), now)); const empty = keys.filter((k) => !s.plots[k]); const name = b === 'g0' ? 'Greenhouse' : `Bed ${+b[1] + 1}`; return <section key={b}><h3>{name}</h3><ul>
+      {keys.filter((k) => s.plots[k]).map((k) => { const p = plotNow(s, k, now); const r = ripe(p), t = thirsty(p, now); const n = CROPS[p.c].name; return <li key={k} className="row"><Pic id={p.c} size={27} /><span className="grow"><strong>{n}</strong><small className="muted">{r ? 'Ripe' : `${lasts(minsLeft(p, now))} to go${t ? ', dry' : ''}`}</small></span>{r ? <Btn type="button" aria-label={`Harvest ${n}, ${name}`} onClick={doing(() => w?.go({ plot: k }))}>Harvest</Btn> : t && <Btn type="button" aria-label={`Water ${n}, ${name}`} onClick={doing(() => w?.go({ plot: k }))}>Water</Btn>}<Btn type="button" aria-label={`Dig up ${n}, ${name}`} onClick={doing(() => open('dig', k))}>Dig up</Btn></li>; })}
+      {!!empty.length && <li className="row"><span className="grow muted">{empty.length} free {empty.length === 1 ? 'place' : 'places'}</span><Btn type="button" aria-label={`Sow in ${name}`} onClick={() => open('seeds', empty[0])}>Sow</Btn></li>}{dry && keys.filter((k) => s.plots[k]).length > 1 && <li className="row"><span className="grow" /><Btn type="button" onClick={doing(() => { for (const k of keys) if (s.plots[k] && thirsty(plotNow(s, k, now), now)) w?.go({ plot: k }); })}>Water {name.toLowerCase()}</Btn></li>}</ul></section>; })}
+    <section><h3>Trees and hives</h3><ul>{Object.keys(TREES).filter((k) => treeThere(s, k)).map((k) => { const n = fruitOn(s, k, now); return <li key={k} className="row"><Pic id={TREES[k]} size={27} /><span className="grow"><strong>{nameOf(TREES[k])}</strong><small className="muted">{n ? `${n} ready` : 'Nothing now'}</small></span>{!!n && <Btn type="button" aria-label={`Pick ${nameOf(TREES[k])}`} onClick={doing(() => { const r = act((d) => gather(d, k, Date.now())); if (!r.ok) say(r.say); })}>Pick</Btn>}</li>; })}</ul></section>
+    <section><h3>In the grass</h3><ul>{finds.map((f) => <li key={f.i} className="row"><Pic id={f.id} size={27} /><span className="grow"><strong>{nameOf(f.id)}</strong></span><Btn type="button" aria-label={`Pick up ${nameOf(f.id)}`} onClick={doing(() => w.go({ find: f.i }))}>Pick up</Btn></li>)}{bugs.map((b) => <li key={b} className="row"><Pic id={b} size={27} /><span className="grow"><strong>{nameOf(b)}</strong></span><Btn type="button" aria-label={`Catch ${nameOf(b)}`} onClick={doing(() => w.catchOne(b))}>Catch</Btn></li>)}{!finds.length && !bugs.length && <li className="muted">Nothing to see right now.</li>}</ul></section>
+    <section><h3>Places</h3><div className="row wrap">{[['today', 'Wishes and parcel'], ['shop', 'Shop'], ['book', 'Garden book'], ['fish', 'Fish'], ['games', 'Games'], ['sky', 'The sky'], ['me', 'Your gardener'], ['photo', 'Take a photo']].map(([k, l]) => <Btn key={k} type="button" onClick={() => open(k)}>{l}</Btn>)}</div></section></aside>;
+}

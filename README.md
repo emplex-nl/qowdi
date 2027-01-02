@@ -12,18 +12,29 @@ You chat with it, call it, let it browse, have it make pictures, give it work fo
 
 - **Companions.** Make agents with a name, a face, a voice and a job. They remember what matters, and you can read and delete every memory.
 - **Voice.** Call an agent and interrupt it when you like, or let it read an answer aloud.
-- **A browser you can watch.** Agents look things up in their own browser. You can take over, for example to sign in. On a Mac they read in [Lightpanda](https://github.com/lightpanda-io/browser), a small browser that needs far less memory, and switch to Chromium when a page needs more.
-- **Pictures.** Make them, or change one you already have.
+- **A browser next to the chat.** A link in any chat opens beside it, in a browser of your own: click, type, scroll and use tabs as you are used to. Agents look things up in their own browser. You can take over, for example to sign in. On a Mac they read in [Lightpanda](https://github.com/lightpanda-io/browser), a small browser that needs far less memory, and switch to Chromium when a page needs more.
+- **Pictures.** Describe one and choose the model, shape and details it offers. Change a picture with words, or brush over just one part. Extend, enlarge, crop and adjust it. Every version stays.
 - **Work in the background.** Mention a parcel or a price and it keeps an eye on it. Goals, reminders and daily plans too, with a notification when something needs you.
 - **Code on your Mac.** Point an agent at a project folder. It works right there, with your own shell and tools, and shows each change before it makes it.
 ![Coding with a change to approve](docs/images/code.png)
 
 - **Code on your server.** Name a GitHub repository. The agent works on its own copy in a sandbox and ends in a pull request.
 - **A vault for each agent.** Logins, cards and keys it can use without ever seeing them. Each one works on its own site only, and paying always asks you first.
+- **Makes accounts for you.** “Make an account for me at X”: the agent opens the sign-up page, makes a strong password it never sees, confirms the address and signs in to check. A captcha or phone check is handed to you with one button. Without a mailbox it asks you for the code.
 - **Mailboxes.** Give an agent a mailbox: Gmail, iCloud, Zoho, Fastmail, Yahoo, any IMAP server, an MCP server, or an address on your own domain. It starts when mail comes in, tells you what matters and writes back when you allow it.
 - **Automations.** Coding tasks that start by themselves: at set times, on a push, a pull request, an issue, failed checks or a release.
 - **One list of sessions.** Start on the phone, go on in the terminal. Every session shows where it runs and where it was started.
 - **Projects.** Chats, files and instructions that belong together.
+- **Tasks.** Agents work on long jobs in the background, next to the chat. You see what they do, answer when they are stuck, and can stop them.
+- **Agents that work together.** They ask each other for help, hand over work, and can make a new agent when you ask for one. Each keeps its own files.
+- **You always know who needs you.** The sidebar shows who is working, who waits for you and what you have not read.
+- **Live calls, if you want them.** Choose a model that hears and speaks in one go, through OpenRouter. Without one, a call runs on your own computer.
+- **Themes.** Light, dark and fifteen others, such as Tokyo Night, Catppuccin, Material and Nord.
+- **Diagrams, context and details (plugins).** Mermaid diagrams in the chat, and how full a chat is, what it read and what it took.
+- **A board (plugin).** Your own columns, and who picks up what.
+- **Paying is your call.** An agent asks before every payment. You can switch that off for one agent.
+- **A calendar (plugin).** Your events and reminders next to everything your agents do. Give an agent a task on a date, and import or export .ics files.
+- **Garden (plugin).** A small pixel garden where your agents live. Grow, fish, collect and decorate, and see who is working or needs you.
 - **Deep research.** Several searches, the sources read in full, and an answer with links.
 - **Pages.** Ask for a small app or web page and try it next to the chat.
 - **MCP.** Connect any MCP server, the common standard for connecting AI to other apps.
@@ -51,13 +62,13 @@ It puts one program in `~/.local/bin`, checks the download and starts it. You th
 
 | Your computer | Use | What you download |
 | --- | --- | --- |
-| Mac with an M chip, 24 GB memory or more | Local models | about 31 GB |
+| Mac with an M chip, 24 GB memory or more | Local models | about 30 GB |
 | Mac with an M chip, 16 GB memory | Smaller local models | about 13 GB |
 | Anything else | OpenRouter | nothing |
 
 Setup looks at your computer and suggests one. You can switch at any time in Settings. Qowdi always leaves 20 GB of your disk free, and you can change that number.
 
-With [OpenRouter](https://openrouter.ai) your messages go to the company that runs the model, and you pay that company for what you use. Give the key a spending limit. With local models your messages stay on your computer, apart from what an agent looks up on the web.
+With [OpenRouter](https://openrouter.ai) your messages go to the company that runs the model, and you pay that company for what you use. Give the key a spending limit. [Venice](https://venice.ai) works the same way with its own key, for chat, pictures, speaking and listening. With local models your messages stay on your computer, apart from what an agent looks up on the web.
 
 **Tested on:** Apple Silicon Macs, every day. The Linux version is built and its programs are checked, but nobody has run a server on Linux day to day yet. Local pictures and the sandbox for sessions on the server exist on the Mac only. There is no Windows version.
 
@@ -158,7 +169,7 @@ How it is protected, and what the limits are, is in [SECURITY.md](SECURITY.md).
 | Speaking | OmniVoice | Voxtral Mini TTS |
 | Listening | Cohere Transcribe 2 nano | Voxtral Mini Transcribe |
 
-Any chat model in GGUF format works: change `local.chat` in `~/.qowdi/config.json`. OpenRouter models can be changed in Settings. Each model has its own licence, so check it before you use one for business.
+Settings, Models, Get more adds any GGUF chat model from Hugging Face, and lets you switch. With Advanced on, chats, code, agents, pictures and voice can each have their own provider and model, also per agent. Each model has its own licence, so check it before you use one for business.
 
 ## Work on it
 
@@ -174,5 +185,7 @@ npm run release  # everything a release needs, in build/release
 ```
 
 [docs/how-it-works.md](docs/how-it-works.md) explains the parts. MIT licence.
+
+The themes use the palettes of Tokyo Night (Apache 2.0) and Catppuccin, Material Theme, Nord, Gruvbox, Rosé Pine, Dracula, Solarized and GitHub Primer (MIT), with some tones made darker or lighter so text stays readable.
 
 Made by [Emplex](https://emplex.nl). Not connected to Meta, OpenAI, Anthropic, Apple or OpenRouter.

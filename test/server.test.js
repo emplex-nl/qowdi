@@ -58,7 +58,7 @@ function github() {
       const b = JSON.parse(body); const at = join(home, 'hub', 'sam', `${b.name}.git`); if (b.name === 'forbidden') return json({ message: 'Resource not accessible by personal access token' }, 403); if (existsSync(at)) return json({ message: 'Repository creation failed.', errors: [{ message: 'name already exists on this account' }] }, 422);
       git(home, 'init', '-q', '--bare', at); made.push(b); return json({ full_name: `sam/${b.name}`, default_branch: 'main' }, 201);
     }
-    if (req.url.startsWith('/user/repos')) return json([{ full_name: 'sam/demo', default_branch: 'main', private: true }]);
+    if (req.url.startsWith('/user/repos')) return json(req.url.endsWith('&page=1') ? [{ full_name: 'sam/demo', default_branch: 'main', private: true }, ...Array.from({ length: 99 }, (_, i) => ({ full_name: `team/r${i}`, default_branch: 'main' }))] : [{ full_name: 'team/last', default_branch: 'main' }]);
     if (req.url === '/repos/sam/demo/pulls') { pulls.push(JSON.parse(body)); return json({ html_url: 'https://github.com/sam/demo/pull/1' }); }
     const at = req.url.replace('/repos/sam/demo', ''); const news = (d) => { gh.asked++; const tag = `"${createHash('sha1').update(JSON.stringify(d)).digest('hex')}"`; if (req.headers['if-none-match'] === tag) { gh.same++; res.writeHead(304); return res.end(); } res.setHeader('ETag', tag); json(d); };
     if (at === '') return json({ default_branch: 'main' });
@@ -199,7 +199,7 @@ test('a cloud task works in its own copy and ends in a pull request', { skip: pr
   const d = await api('GET', `code/${t.id}/diff`); assert.match(d.text, /\+two/); assert.match(d.text, /\+new/);
   await api('POST', `code/${t.id}/pr`, {}, 409);
   await api('PATCH', 'settings', { githubToken: 'ghp_wrong' }, 400); const s = await api('PATCH', 'settings', { githubToken: 'ghp_secret123' }); assert.equal(s.github, true); assert.ok(!JSON.stringify(s).includes('secret123'));
-  assert.deepEqual((await api('GET', 'github')).repos, [{ name: 'sam/demo', base: 'main', private: true }]);
+  const { repos } = await api('GET', 'github'); assert.equal(repos.length, 101); assert.equal(repos.at(-1).name, 'team/last'); assert.deepEqual([repos[0].name, repos[0].base, repos[0].private], ['sam/demo', 'main', true]); // every page, not only the first hundred
   const p = await api('POST', `code/${t.id}/pr`, { title: "Add 'two'" }); assert.equal(p.pr, 'https://github.com/sam/demo/pull/1'); assert.equal(pulls[0].base, 'main'); assert.equal(pulls[0].head, t.branch);
   const show = (file) => execFileSync('git', ['--git-dir', join(home, 'hub', 'sam', 'demo.git'), 'show', `${t.branch}:${file}`]).toString(); assert.equal(show('sum.txt'), 'one\ntwo\n');
   // More work after that updates the same pull request, also when the agent made its own commit.
@@ -445,10 +445,12 @@ test('a project gives its chats instructions and files', async () => {
   const p = await api('POST', 'projects', { name: 'Garden' }); const f = await upload('beds.md', 'Bed one: leeks'); await api('PATCH', `projects/${p.id}`, { instructions: 'Use metric units', files: [f.id, 'nope'] });
   const t = await chat({ project: p.id }); assert.equal(t.project, p.id); await say(t, 'Hi'); await answer(t.id); assert.match(heard(), /Use metric units/); assert.match(heard(), /Bed one: leeks/);
   const d = await api('GET', `projects/${p.id}`); assert.equal(d.files.length, 1); assert.equal(d.threads[0].id, t.id);
+  const [one] = await api('GET', 'projects'); assert.deepEqual([one.chats, one.files, one.agents, one.instructions], [1, 1, [agent.id], 'Use metric units']);
+  for (const change of [{ title: 'Mine' }, { project: '' }, { project: p.id }]) await api('PATCH', `threads/${t.id}`, change, 400);
   await api('DELETE', `projects/${p.id}`); assert.equal((await api('GET', `threads/${t.id}`)).thread.project, '');
 });
 test('chats can be pinned and found by title', async () => {
-  const a = await chat(); await chat(); await api('PATCH', `threads/${a.id}`, { title: 'Zebra crossing', pinned: true }); assert.equal((await api('GET', 'threads'))[0].id, a.id); assert.equal((await api('GET', 'search?q=zebra'))[0].id, a.id);
+  const a = await chat({ agentId: '' }); await chat({ agentId: '' }); await api('PATCH', `threads/${a.id}`, { title: 'Zebra crossing', pinned: true }); assert.equal((await api('GET', 'threads'))[0].id, a.id); assert.equal((await api('GET', 'search?q=zebra'))[0].id, a.id);
 });
 test('research digs deeper, also on a second try', async () => {
   const t = await chat(); await api('POST', `threads/${t.id}/messages`, { content: 'Heat pumps', research: true }); await answer(t.id); assert.match(heard(), /This is deep research/); await api('POST', `threads/${t.id}/retry`, {}); await answer(t.id); assert.match(heard(), /This is deep research/);

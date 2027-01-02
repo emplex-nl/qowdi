@@ -1,7 +1,12 @@
 // Stands in for the server in the demo: every answer comes from this page, and everything is forgotten when you reload. No model, no network.
-import { CONNECTORS, AGENTS, SKILLS } from '../../../server/catalog.js';
+import { CONNECTORS, AGENTS, PLUGINS, SKILLS } from '../../../server/catalog.js';
 import { describe, nextRun } from '../../../server/schedule.js';
+import { calendarRoutes } from './calendar.js';
+import { contextOf } from './context.js';
 import * as d from './data.js';
+import { workRoutes } from './work.js';
+import { browserDemo } from './browser.js';
+import { studio } from './studio.js';
 
 window.qowdiDemo = true;
 const real = window.fetch.bind(window); const HOME = 'https://qowdi.emplex.nl';
@@ -27,13 +32,13 @@ const short = (s, max) => s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/,
 const runs = new Map();
 async function play(t, script) {
   const run = { stopped: false }; runs.set(t.thread.id, run); const threadId = t.thread.id; const m = { id: d.nextId(), role: 'assistant', content: '', created: Date.now(), running: true, steps: [] };
-  t.messages.push(m); t.thread.busy = true; const show = () => emit('message', { threadId, message: clone(m) }); show(); changed('threads'); await settle(500);
+  t.messages.push(m); t.thread.busy = true; t.thread.news = ''; const show = () => emit('message', { threadId, message: clone(m) }); show(); changed('threads'); await settle(500);
   for (const s of script) {
     if (run.stopped) break; const step = { text: '', calls: [] }; const at = m.steps.push(step) - 1; show();
     if (s.text) for (const part of s.text.match(/\s*\S+/g)) { if (run.stopped) break; step.text += part; emit('delta', { threadId, messageId: m.id, step: at, kind: 'text', text: part }); await settle(s.fast ? 4 : 24); }
-    for (const c of s.calls || []) { if (run.stopped) break; const { ms = 900, ...call } = c; const live = { ...call, status: 'running', files: undefined, item: undefined }; step.calls.push(live); show(); await settle(ms); Object.assign(live, call, run.stopped && { status: 'stopped' }); if (call.item && !run.stopped) { d.schedules.unshift({ ...plan(call), agentId: t.thread.agentId }); changed('schedules'); } show(); }
+    for (const c of s.calls || []) { if (run.stopped) break; const { ms = 900, ...call } = c; const live = { ...call, status: 'running', files: undefined, item: undefined }; step.calls.push(live); show(); await settle(ms); Object.assign(live, call, run.stopped && { status: 'stopped' }); if (call.item && !call.item.hand && !call.item.type && !run.stopped) { d.schedules.unshift({ ...plan(call), agentId: t.thread.agentId }); changed('schedules'); } show(); }
   }
-  m.running = false; if (run.stopped) m.stopped = true; m.content = m.steps.map((s) => s.text).filter(Boolean).join('\n\n'); t.thread.busy = false; t.thread.updated = Date.now(); runs.delete(threadId); show(); changed('threads');
+  m.running = false; if (run.stopped) m.stopped = true; m.content = m.steps.map((s) => s.text).filter(Boolean).join('\n\n'); t.thread.busy = false; t.thread.updated = Date.now(); t.thread.news = run.stopped ? '' : 'reply'; runs.delete(threadId); show(); changed('threads');
 }
 const plan = (c) => ({ id: c.item.id, kind: c.item.kind, title: c.item.title, prompt: c.item.title, rule: { kind: 'daily', time: '08:00', days: [1, 2, 3, 4, 5] }, when: c.item.when, next: Date.now() + d.DAY / 2, last: 0, enabled: true, note: '', outcome: '', until: 0, nights: false, fails: 0, busy: false });
 
@@ -56,25 +61,46 @@ function answer(t, text) {
   if (/\b(news|today)\b/.test(q)) return [{ calls: [d.act('web_search', 'Searched the news', { args: { query: 'news today' } }), d.act('web_read', 'Read three front pages', { ms: 1200 })] }, { text: `Here you would get five lines, each with a link to where it comes from.\n\n${END}` }];
   if (/\b(draw|picture|image|photo|paint)\b/.test(q)) return [{ calls: [d.act('make_image', 'Made a picture', { ms: 3200, args: { prompt: text }, files: [d.pic('lighthouse')] })] }, { text: `A lighthouse in a storm, drawn by Qowdi on a Mac mini. The demo always shows this one. ${END}` }];
   if (/\b(page|site|html|timer|app)\b/.test(q)) return [{ text: `\`\`\`html\n${PAGE}\n\`\`\``, fast: true }, { text: `Open the preview to try it. The circle grows for four seconds and shrinks for four.\n\n${END}` }];
+  if (/\b(diagram|chart|flow|steps)\b/.test(q)) return [{ text: `\`\`\`mermaid\nflowchart LR\n  A[You ask] --> B{Does it need to look something up?}\n  B -->|Yes| C[Reads the web]\n  B -->|No| D[Answers]\n  C --> D\n\`\`\`\n\nThis is how an answer is made. ${END}` }];
   if (/\b(every|morning|remind|watch|weekday|tomorrow)\b/.test(q)) return [{ calls: [d.act('plan_later', 'Planned it', { item: { id: fresh('w'), kind: 'do', title: 'Morning overview', when: 'Weekdays at 8:00' } })] }, { text: `Planned. At home you would get it on your phone at eight. ${END}` }];
   return [{ text: END }];
 }
-const newThread = (b = {}) => { const code = b.kind === 'code'; const t = { thread: { ...clone(d.threads[0].thread), id: fresh('t'), agentId: b.agentId || '', kind: code ? 'code' : 'chat', title: b.title || '', pinned: false, busy: false, app: false, place: code && b.cloud ? 'cloud' : 'local', provider: b.provider || 'local', ...(b.deviceId && { place: 'device', deviceId: b.deviceId, device: 'MacBook Air', online: true, cwd: b.cwd, folder: b.cwd.replace('/Users/sam', '~') }), repo: b.repo || '', base: b.base || '', branch: b.repo ? 'qowdi/new' : '', project: b.project || '', created: Date.now(), updated: Date.now() }, messages: [], approvals: [] }; d.threads.push(t); changed('threads'); return t; };
+// The page that Pepper keeps open for you
+const SIGNUP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 0 1200 800" font-family="system-ui" font-size="22" fill="#2b2b2b"><path fill="#fbf8f1" d="M0 0h1280v800H0z"/><text x="440" y="150" font-size="40" font-weight="700">Join Thymebook</text><g fill="#fff" stroke="#c9c3b4"><rect x="440" y="230" width="400" height="56" rx="8"/><rect x="440" y="340" width="400" height="56" rx="8"/><rect x="440" y="430" width="400" height="84" rx="8"/><rect x="464" y="456" width="32" height="32" rx="4"/></g><text x="440" y="218" font-size="18">Email</text><text x="460" y="266">sam@example.com</text><text x="440" y="328" font-size="18">Password</text><text x="460" y="378">••••••••••••••••••••</text><text x="516" y="480">I am not a robot</text><rect x="440" y="548" width="400" height="60" rx="8" fill="#4c6b3c"/><text x="640" y="586" fill="#fff" text-anchor="middle">Sign up</text></svg>`;
+// A pretend download that is done in about twenty seconds
+const lib = (told) => { const l = d.library; for (const x of l.downloads) if (x.state === 'on') { x.done = Math.min(x.total, x.done + x.speed * (Date.now() - x.at) / 1000); x.at = Date.now(); x.left = (x.total - x.done) / x.speed; if (x.done === x.total) { l.installed.push({ id: x.id, kind: x.kind, name: x.name, bytes: x.total, active: false, missing: false, ours: true, used: [] }); told = true; } }
+  l.downloads = l.downloads.filter((x) => x.done < x.total); settings.library = l.installed.map(({ id, kind, name, active }) => ({ id, kind, name, active })); if (told) changed('status'); return clone(l); };
+const newThread = (b = {}) => { const code = b.kind === 'code'; const t = { thread: { ...clone(d.threads[0].thread), id: fresh('t'), agentId: b.agentId || '', kind: code ? 'code' : 'chat', title: b.title || '', pinned: false, busy: false, app: false, place: code && b.cloud ? 'cloud' : 'local', provider: b.provider || 'local', model: b.model || '', effort: b.effort || '', modelName: b.model || '', ...(b.deviceId && { place: 'device', deviceId: b.deviceId, device: 'MacBook Air', online: true, cwd: b.cwd, folder: b.cwd.replace('/Users/sam', '~') }), repo: b.repo || '', base: b.base || '', branch: b.repo ? 'qowdi/new' : '', project: b.project || '', created: Date.now(), updated: Date.now() }, messages: [], approvals: [] }; d.threads.push(t); changed('threads'); return t; };
 
 const POUR = '/demo/pourover/'; const PARTS = ['app.js', 'index.html', 'recipe.js', 'recipe.test.js', 'style.css']; const textOf = async (p) => (await real(p)).text();
 const sse = (parts) => new Response(new ReadableStream({ async start(c) { const e = new TextEncoder(); for (const p of parts) { await wait(28); c.enqueue(e.encode(`data: ${JSON.stringify(p)}\n\n`)); } c.close(); } }), { headers: { 'Content-Type': 'text/event-stream' } });
 const wordsOf = (text) => text.match(/\s*\S+/g);
 const terminals = new Map();
 
+// The garden: made-up agents, kept until you reload
+let plot = { rev: 0, state: null }; const grow = (state) => { plot = { rev: plot.rev + 1, state }; emit('changed', { what: 'garden', rev: plot.rev }); return { rev: plot.rev }; }; const DOES = { Robin: 'research', Vera: 'write', Otto: 'code', Pepper: 'plan' };
+const gardenLife = () => agents.map((a) => { const mine = d.threads.filter((t) => t.thread.agentId === a.id).sort((x, y) => y.thread.updated - x.thread.updated); const asks = mine.find((t) => t.approvals.length); const busy = mine.find((t) => t.thread.busy); const t = (asks || busy || mine[0])?.thread; const plans = d.schedules.filter((x) => x.agentId === a.id && x.enabled);
+  return { id: a.id, name: a.name, shape: a.look.shape, color: a.look.color, waiting: !!asks, busy: busy ? DOES[a.name] || 'work' : '', unread: d.feed.filter((f) => f.agentId === a.id && !f.seen).length, goals: d.goals.filter((g) => g.agentId === a.id && g.status === 'working').length, plans: plans.length, next: Math.min(...plans.map((p) => p.next || Infinity), 8e12) % 8e12, worked: mine.length * 14, open: t ? `/${t.kind === 'code' ? 'code' : 'chat'}/${t.id}` : `/chat/new/${a.id}` }; });
+
+const uploads = new Map();
 const routes = {
+  ...calendarRoutes(d, { changed, fresh, No }),
+  ...workRoutes({ No, changed, fresh, only, agents: () => agents }),
+  'GET garden': () => plot, 'GET garden/life': () => gardenLife(), 'DELETE garden': () => grow(null),
+  'PUT garden'(b) { if (b.rev !== plot.rev) throw new No(409, 'The garden was changed on another device.'); return grow(b.state); },
   'GET hello': () => ({ name: 'qowdi', ready: true, setup: false }),
   'GET parts': () => ({ memoryGB: 24, freeGB: 210, keepFreeGB: 20, local: true, work: null, parts: [{ id: 'chat', kind: 'chat', title: 'Chat', name: 'Gemma 4 26B', gb: 15.5, ready: true }] }),
-  'GET me': () => ({ user: { name: 'Sam', email: 'sam@example.com' }, agents, plain: d.plain, status: settings, unseen: d.feed.filter((f) => !f.seen).length, needs: waiting().length }),
-  'PATCH me': () => only('Your name stays Sam.'), 'POST sign-out': () => { location.href = HOME; return {}; }, 'POST password': () => only('There is no password here.'),
-  'GET threads': (b, q) => views((t) => q.get('kind') === 'all' || t.kind === (q.get('kind') || 'chat')).filter((t) => !t.automation),
+  'GET plugins': () => PLUGINS.map((p) => ({ ...p, on: settings.plugins.includes(p.id) })), 'PATCH plugins/:id'(b, q, id) { settings.plugins = [...settings.plugins.filter((x) => x !== id), ...(b.on ? [id] : [])]; changed('status'); return { ok: true }; },
+  'GET me': () => ({ user: { name: 'Sam', email: 'sam@example.com' }, agents, plain: d.plain, status: settings, unseen: d.feed.filter((f) => !f.seen).length, needs: waiting().length + d.goals.filter((g) => g.status === 'blocked').length }),
+  'PATCH me': (b) => b.look ? {} : only('Your name stays Sam.'), 'POST sign-out': () => { location.href = HOME; return {}; }, 'POST password': () => only('There is no password here.'),
+  'GET threads': (b, q) => views((t) => q.get('kind') === 'all' || t.kind === (q.get('kind') || 'chat')).filter((t) => !t.automation && t.kind !== 'goal'),
+  'GET news': () => d.threads.filter((t) => !t.thread.automation).map((t) => ({ id: t.thread.id, kind: t.thread.kind, agentId: t.thread.agentId, project: t.thread.project, updated: t.thread.updated, state: t.approvals.length ? 'needs' : t.thread.busy ? 'working' : t.thread.news || '' })).filter((x) => x.state).sort((a, b) => b.updated - a.updated),
+  'POST threads/:id/seen'(b, q, id) { threadOf(id).thread.news = ''; changed('news', id); return { ok: true }; },
   'POST threads': (b) => newThread(b).thread,
   'GET threads/:id': (b, q, id) => clone(threadOf(id)),
-  'PATCH threads/:id'(b, q, id) { const { thread } = threadOf(id); Object.assign(thread, b); changed('threads'); changed('projects'); return thread; },
+  'GET threads/:id/context'(b, q, id) { if (!settings.plugins.includes('context')) throw new No(404, 'Add "Context and details" under Plugins first.'); const t = threadOf(id); return contextOf(t, d.memories[t.thread.agentId || 'plain']); },
+  async 'POST threads/:id/context/notes'(b, q, id) { await wait(1800); const t = threadOf(id); t.thread.notes = `Sam and the agent talked about "${t.thread.title || 'this'}". Asked so far: ${t.messages.filter((m) => m.role === 'user').slice(0, -1).map((m) => short(m.content, 90)).join(' / ')}`; changed('context', id); return { ok: true }; },
+  'PATCH threads/:id'(b, q, id) { const { thread } = threadOf(id); Object.assign(thread, b, b.model !== undefined && { modelName: b.model }); changed('threads'); changed('projects'); return thread; },
   'DELETE threads/:id'(b, q, id) { d.threads.splice(d.threads.indexOf(threadOf(id)), 1); changed('threads'); return {}; },
   'POST threads/:id/messages'(b, q, id) { const t = threadOf(id); const m = { id: d.nextId(), role: 'user', content: b.content, created: Date.now(), running: false, ...(b.files?.length && { files: b.files.map((f) => uploads.get(f)).filter(Boolean) }) }; t.messages.push(m); t.thread.title ||= short(b.content || 'New chat', 48); t.thread.updated = Date.now(); emit('message', { threadId: id, message: m }); setTimeout(play, 50, t, answer(t, b.content || '')); return m; },
   'POST threads/:id/stop'(b, q, id) { const r = runs.get(id); if (r) r.stopped = true; return {}; },
@@ -86,7 +112,8 @@ const routes = {
     const t = d.threads.find((x) => x.approvals.some((a) => a.id === id)); if (!t) return {}; t.approvals = []; const m = t.messages.at(-1); const c = m.steps.at(-1).calls.at(-1); c.status = b.answer === 'no' ? 'declined' : 'done'; m.running = false; m.steps.push({ text: b.answer === 'no' ? 'Fine, I leave your calendar alone.' : 'Done. Dentist on Thursday at 9:30, standup at 11:00. Everybody in the standup got the new time.' }); m.content = m.steps.map((s) => s.text).join('\n\n'); t.thread.busy = false;
     emit('message', { threadId: t.thread.id, message: clone(m) }); emit('approval', { threadId: t.thread.id }); changed('threads'); changed('feed'); return {};
   },
-  'GET agents/:id/chat'(b, q, id) { const l = d.threads.filter((t) => t.thread.agentId === id && t.thread.kind !== 'code' && !t.thread.project).sort((x, y) => x.thread.created - y.thread.created); const until = q.get('until'); const before = q.get('before'); const to = before ? l.findIndex((t) => t.thread.id === before) : until ? l.findIndex((t) => t.thread.id === until) + 1 : l.length; return { latest: l.at(-1)?.thread.id || '', more: false, chats: clone(l.slice(0, Math.max(0, to))) }; },
+  'GET agents/:id/chat'(b, q, id) { const l = d.threads.filter((t) => t.thread.agentId === id && !['code', 'goal'].includes(t.thread.kind) && !t.thread.project).sort((x, y) => x.thread.created - y.thread.created); const until = q.get('until'); const before = q.get('before'); const to = before ? l.findIndex((t) => t.thread.id === before) : until ? l.findIndex((t) => t.thread.id === until) + 1 : l.length; return { latest: l.at(-1)?.thread.id || '', more: false, chats: clone(l.slice(0, Math.max(0, to))) }; },
+  'GET browser/:id/frame': (b, q, id) => id === 'pepper' ? new Response(new Blob([SIGNUP], { type: 'image/svg+xml' }), { headers: { 'X-Page': encodeURIComponent('https://thymebook.example/join') } }) : only('This agent has no page open.'),
   'GET agents/:id/vault': (b, q, id) => d.vault[id] || [],
   'POST agents/:id/vault'(b, q, id) { const v = { id: `v${Date.now()}`, kind: b.kind, name: b.name || b.site || 'Card', site: b.site || '', hint: b.kind === 'login' ? b.username || '' : b.kind === 'card' ? `•••• ${String(b.number).slice(-4)}` : '', code: !!b.otp, created: Date.now() }; (d.vault[id] ||= []).push(v); changed('vault'); return v; },
   'PATCH vault/:id'(b, q, id) { const v = Object.values(d.vault).flat().find((x) => x.id === id); if (v) Object.assign(v, { name: b.name || v.name, site: b.site || v.site, hint: v.kind === 'login' ? b.username || '' : v.hint }); changed('vault'); return v || {}; },
@@ -116,7 +143,7 @@ const routes = {
   'DELETE schedules/:id'(b, q, id) { d.schedules.splice(d.schedules.findIndex((x) => x.id === id), 1); changed('schedules'); return {}; },
   'POST schedules/:id/run': async (b, q, id) => { const s = d.schedules.find((x) => x.id === id); s.busy = true; changed('schedules'); setTimeout(() => { s.busy = false; s.last = Date.now(); changed('schedules'); }, 2500); return {}; },
   'POST goals': () => only('At home an agent would start on this now.'),
-  'GET projects': () => d.projects.map((p) => ({ id: p.id, name: p.name, updated: p.updated, chats: views((t) => t.project === p.id).length })),
+  'GET projects': () => d.projects.map((p) => { const l = views((t) => t.project === p.id); return { id: p.id, name: p.name, updated: p.updated, instructions: p.instructions, files: p.files.length, chats: l.length, agents: [...new Set(l.map((t) => t.agentId).filter(Boolean))].slice(0, 4) }; }),
   'POST projects'(b) { const p = { id: fresh('p'), name: b.name, instructions: '', files: [], updated: Date.now() }; d.projects.unshift(p); changed('projects'); return p; },
   'GET projects/:id'(b, q, id) { const p = d.projects.find((x) => x.id === id); if (!p) throw new No(404, 'This project is not there any more.'); return { ...p, threads: views((t) => t.project === id) }; },
   'PATCH projects/:id'(b, q, id) { const p = d.projects.find((x) => x.id === id); const { files, ...rest } = b; Object.assign(p, rest); if (files) p.files = files.map((f) => p.files.find((x) => x.id === f) || uploads.get(f)).filter(Boolean); changed('projects'); return p; },
@@ -133,7 +160,13 @@ const routes = {
   'GET audit': () => d.audit, 'GET keys': () => keys, 'POST keys'(b) { const k = { id: fresh('k'), name: b.name || 'Key', prefix: 'qw-demo', created: Date.now(), used: 0 }; keys = [k, ...keys]; changed('keys'); return { ...k, key: 'qw-demo-this-key-opens-nothing' }; }, 'DELETE keys/:id'(b, q, id) { keys = keys.filter((k) => k.id !== id); changed('keys'); return {}; },
   'GET usage': (b, q) => d.usage(Number(q.get('days')) || 30), 'GET export': () => only('There is nothing to take home.'),
   'GET github': () => ({ connected: true, login: 'sam-demo', repos: [{ name: 'sam-demo/pourover', base: 'main' }, { name: 'sam-demo/invoices', base: 'main' }, { name: 'sam-demo/website', base: 'main' }] }), 'GET github/branches': () => ['main', 'qowdi/more-cups', 'qowdi/dark-mode'],
-  'GET openrouter/models': () => [], 'PATCH settings'(b) { if (b.engine === 'openrouter') only('At home you paste your OpenRouter key here.'); Object.assign(settings, b.engine && { engine: b.engine }, b.memory && { memory: b.memory }); changed('status'); return settings; },
+  'GET openrouter/models': () => [], 'GET live/models': () => d.LIVE, 'PATCH settings'(b) { if (b.engine === 'openrouter') only('At home you paste your OpenRouter key here.'); if (b.engine === 'venice' || b.veniceKey !== undefined) only('At home Venice answers with your own key.'); if (b.partnerModel) d.partnerModels[settings.partner.split('@')[0]].model = b.partnerModel; if (b.partnerEffort) d.partnerModels[settings.partner.split('@')[0]].effort = b.partnerEffort; Object.assign(settings, b.engine && { engine: b.engine }, b.memory && { memory: b.memory }, b.live && { live: b.live }, b.partner !== undefined && { partner: b.partner, partnerOn: b.partner.includes('@') ? 'MacBook Air' : '' }, b.advanced !== undefined && { advanced: b.advanced }, b.uses && { uses: Object.fromEntries(Object.entries({ ...settings.uses, ...b.uses }).filter(([, u]) => u)) }); changed('status'); return settings; },
+  'GET library': () => lib(), 'POST library/switch'(b) { const m = d.library.installed.find((x) => x.id === b.id); for (const x of d.library.installed) if (x.kind === m.kind) x.active = x === m; settings.models.local[m.kind] = { name: m.name }; return lib(true); },
+  'DELETE library/:id'(b, q, id) { d.library.installed = d.library.installed.filter((x) => x.id !== id); return lib(true); },
+  'GET library/hub'(b, q) { const repo = (q.get('repo') || '').replace(/^https:\/\/huggingface\.co\//, ''); if (!/^[\w.-]+\/[\w.-]+/.test(repo)) throw new No(400, 'Write it as owner/name.'); const name = repo.split('/')[1].replace(/-GGUF$/i, ''); return { repo, file: '', mmproj: '', models: [['Q4_K_M', 8.1e9], ['Q8_0', 14.9e9], ['F16', 58e9]].map(([x, bytes]) => ({ file: `${name}-${x}.gguf`, name: `${name} ${x}`, bytes, fits: bytes > 32e9 ? 'no' : 'yes', why: bytes > 32e9 ? 'Needs more memory than the 32 GB this computer has.' : '' })) }; },
+  'POST library/downloads'(b) { const o = d.library.offers.find((x) => x.id === b.pack); d.library.downloads.push({ id: fresh('dl'), kind: o?.kind || 'chat', name: o?.name || b.file.replace(/\.gguf$/, ''), state: 'on', done: 0, total: (o?.gb || 8.1) * 1e9, speed: 9e8, left: 20, error: '', at: Date.now() }); d.library.offers = d.library.offers.filter((x) => x !== o); return lib(); },
+  'PATCH library/downloads/:id'(b, q, id) { lib(); const x = d.library.downloads.find((y) => y.id === id); if (x) { x.state = b.state; x.at = Date.now(); } return lib(); }, 'DELETE library/downloads/:id'(b, q, id) { const x = d.library.downloads.find((y) => y.id === id); d.library.downloads = d.library.downloads.filter((y) => y !== x); if (x) d.library.offers.push({ id: fresh('of'), kind: x.kind, name: x.name, gb: x.total / 1e9, fits: 'yes', why: '' }); return lib(); },
+  'GET partner/models'(b, q) { const p = d.partnerModels[(q.get('engine') || settings.partner || 'claude').split('@')[0]]; return { ...p, model: q.get('model') || p.model }; }, 'GET voices': () => settings.voices,
   'POST memory/free'() { settings.state.ready = {}; changed('status'); return {}; },
   'POST previews': () => ({ id: 'breathe' }),
   // Code
@@ -151,8 +184,9 @@ const routes = {
   'GET platform/v1/models': () => ({ data: d.v1.models }), 'GET platform/v1/files': () => ({ data: d.v1.files }), 'GET platform/v1/vector_stores': () => ({ data: d.v1.stores }), 'GET platform/v1/vector_stores/:id/files': () => ({ data: d.v1.files.slice(0, 2).map((f) => ({ id: f.id, status: 'completed', usage_bytes: f.bytes })) }), 'POST platform/v1/vector_stores/:id/search': () => ({ data: [{ file_id: 'file-manual', filename: 'boiler-manual.pdf', score: .82, content: [{ type: 'text', text: 'Set the flow temperature to 55 °C before you judge whether the radiators are large enough.' }] }] }), 'GET platform/v1/batches': () => ({ data: d.v1.batches }),
   'POST platform/v1/responses'() { const parts = wordsOf('This is the demo, so no model answers here. On your own computer this is a live playground with the same API that OpenAI has: change the base address, keep your code.'); return sse([...parts.map((delta) => ({ type: 'response.output_text.delta', delta })), { type: 'response.completed', response: { usage: { input_tokens: 24, output_tokens: parts.length, total_tokens: 24 + parts.length } } }]); },
   'POST platform/v1/audio/speech': () => real('/demo/hello.m4a'),
+  ...browserDemo({ changed, plain: 'plain', fail: (status, message) => { throw new No(status, message); } }),
 };
-const uploads = new Map();
+Object.assign(routes, studio({ d, changed, fresh, No, settings, uploads }));
 const table = Object.entries(routes).map(([key, run]) => { const [method, path] = key.split(' '); return { method, run, re: new RegExp(`^${path.replace(/:\w+/g, '([^/]+)')}$`) }; });
 window.fetch = async (input, o = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.url, location.origin); if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) return real(input, o);
@@ -161,5 +195,5 @@ window.fetch = async (input, o = {}) => {
   try {
     const hit = table.find((r) => r.method === method && r.re.test(path)); if (!hit) return send(400, { error: 'This is a demo. That part only works at home.' });
     const [, id, sub] = hit.re.exec(path); const body = typeof o.body === 'string' ? JSON.parse(o.body || '{}') : o.body; const r = await hit.run(body || {}, url.searchParams, id, sub, o); return r instanceof Response ? r : send(200, r);
-  } catch (e) { if (!e.status) console.error(e); return send(e.status || 500, { error: e.status ? e.message : 'The demo tripped. Reload the page.' }); }
+  } catch (e) { if (e.name === 'AbortError') throw e; if (!e.status) console.error(e); return send(e.status || 500, { error: e.status ? e.message : 'The demo tripped. Reload the page.' }); }
 };

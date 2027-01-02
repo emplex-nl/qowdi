@@ -83,6 +83,7 @@ func once(t *Talk, first string, think bool) error {
 		p.catchUp() // it may have answered already
 		select {
 		case err = <-p.over:
+			t.c.seen(t.thread.S("id"))
 			return err
 		case <-halt:
 			_, _ = t.c.post("threads/"+t.thread.S("id")+"/stop", nil)
