@@ -18,6 +18,7 @@ import { Agent, NewAgent } from './Agents.jsx';
 import { Automations } from './Automations.jsx';
 import { Watching } from './Watching.jsx';
 import { Code } from './Code.jsx';
+import { nameOf, usual } from './providers.jsx';
 import { Apps } from './Apps.jsx';
 import { Pictures } from './Pictures.jsx';
 import { Settings, signOut } from './Settings.jsx';
@@ -48,7 +49,7 @@ function Side({ path, drawer }) {
     <div className="scroll">
       {!coding && <><div className="label row"><span className="grow">Agents</span><IconButton icon="plus" size="small" label="New agent" href="/agent/new" /></div><ul className="plain">{me.agents.map((a) => { const l = all.filter((t) => t.agentId === a.id && t.kind !== 'code' && !t.project).sort((x, y) => y.created - x.created); return <li key={a.id}><a className="item" href={l[0] ? `/chat/${l[0].id}` : `/chat/new/${a.id}`} aria-current={a.id === at ? 'page' : undefined}><Face look={a.look} size={30} state={l.some((t) => t.busy) ? 'working' : 'idle'} /><span className="tx"><span className="t cut">{a.name}</span></span></a></li>; })}</ul></>}
       {!!pinned.length && <><p className="label">Pinned</p>{rows(pinned)}</>}{!!rest.length && <><p className="label">{coding ? 'Sessions' : 'Recent'}</p>{rows(rest)}</>}</div>
-    <Update /><div className="foot"><More placement="topLeft" width="var(--menu-w)" items={() => [['platform', 'API', () => go('/platform/usage')], '-', ['settings', 'Settings', () => go('/settings/models')], ['download', 'Get the app', () => go('/apps')], [theme === 'dark' ? 'sun' : 'moon', theme === 'dark' ? 'Light mode' : 'Dark mode', () => paint(theme === 'dark' ? 'light' : 'dark')], '-', ['out', 'Sign out', signOut]]}><button type="button" className="item"><span className="initial" aria-hidden="true">{me.user.name?.[0]?.toUpperCase()}</span><span className="tx"><span className="t cut">{me.user.name}</span><span className="d cut">{{ claude: 'Claude', codex: 'Codex' }[me.status.partner?.split('@')[0]] || (me.status.engine === 'local' ? 'Local models' : 'OpenRouter')}</span></span><Icon name="more" /></button></More><IconButton icon="settings" label="Settings" href="/settings/models" /></div></div>;
+    <Update /><div className="foot"><More placement="topLeft" width="var(--menu-w)" items={() => [['platform', 'API', () => go('/platform/usage')], '-', ['settings', 'Settings', () => go('/settings/models')], ['download', 'Get the app', () => go('/apps')], [theme === 'dark' ? 'sun' : 'moon', theme === 'dark' ? 'Light mode' : 'Dark mode', () => paint(theme === 'dark' ? 'light' : 'dark')], '-', ['out', 'Sign out', signOut]]}><button type="button" className="item"><span className="initial" aria-hidden="true">{me.user.name?.[0]?.toUpperCase()}</span><span className="tx"><span className="t cut">{me.user.name}</span><span className="d cut">{nameOf(usual(me.status))}</span></span><Icon name="more" /></button></More><IconButton icon="settings" label="Settings" href="/settings/models" /></div></div>;
 }
 
 function App() {

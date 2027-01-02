@@ -1,6 +1,6 @@
 {
   "name": "qowdi",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "A self-hosted AI companion, coding agent and API platform that lives on your own computer.",
   "license": "MIT",
   "private": true,

@@ -59,7 +59,7 @@ function answer(t, text) {
   if (/\b(every|morning|remind|watch|weekday|tomorrow)\b/.test(q)) return [{ calls: [d.act('plan_later', 'Planned it', { item: { id: fresh('w'), kind: 'do', title: 'Morning overview', when: 'Weekdays at 8:00' } })] }, { text: `Planned. At home you would get it on your phone at eight. ${END}` }];
   return [{ text: END }];
 }
-const newThread = (b = {}) => { const code = b.kind === 'code'; const t = { thread: { ...clone(d.threads[0].thread), id: fresh('t'), agentId: b.agentId || '', kind: code ? 'code' : 'chat', title: b.title || '', pinned: false, busy: false, app: false, place: code && b.cloud !== false ? 'cloud' : 'local', repo: b.repo || '', base: b.base || '', branch: b.repo ? 'qowdi/new' : '', project: b.project || '', created: Date.now(), updated: Date.now() }, messages: [], approvals: [] }; d.threads.push(t); changed('threads'); return t; };
+const newThread = (b = {}) => { const code = b.kind === 'code'; const t = { thread: { ...clone(d.threads[0].thread), id: fresh('t'), agentId: b.agentId || '', kind: code ? 'code' : 'chat', title: b.title || '', pinned: false, busy: false, app: false, place: code && b.cloud ? 'cloud' : 'local', provider: b.provider || 'local', ...(b.deviceId && { place: 'device', deviceId: b.deviceId, device: 'MacBook Air', online: true, cwd: b.cwd, folder: b.cwd.replace('/Users/sam', '~') }), repo: b.repo || '', base: b.base || '', branch: b.repo ? 'qowdi/new' : '', project: b.project || '', created: Date.now(), updated: Date.now() }, messages: [], approvals: [] }; d.threads.push(t); changed('threads'); return t; };
 
 const POUR = '/demo/pourover/'; const PARTS = ['app.js', 'index.html', 'recipe.js', 'recipe.test.js', 'style.css']; const textOf = async (p) => (await real(p)).text();
 const sse = (parts) => new Response(new ReadableStream({ async start(c) { const e = new TextEncoder(); for (const p of parts) { await wait(28); c.enqueue(e.encode(`data: ${JSON.stringify(p)}\n\n`)); } c.close(); } }), { headers: { 'Content-Type': 'text/event-stream' } });
@@ -137,7 +137,7 @@ const routes = {
   'POST memory/free'() { settings.state.ready = {}; changed('status'); return {}; },
   'POST previews': () => ({ id: 'breathe' }),
   // Code
-  'GET code/computers': () => [{ id: 'server', name: 'Studio', server: true, online: true, folders: [{ path: '/Users/sam/Code/backup', name: '~/Code/backup' }] }, { id: 'macbook', name: 'MacBook Air', online: true, folders: [{ path: '/Users/sam/Code/invoices', name: '~/Code/invoices' }] }],
+  'GET code/computers': () => [{ id: 'server', name: 'Studio', server: true, online: true, partners: ['claude', 'codex'], folders: [{ path: '/Users/sam/Code/backup', name: '~/Code/backup' }] }, { id: 'macbook', name: 'MacBook Air', online: true, partners: ['claude', 'opencode'], folders: [{ path: '/Users/sam/Code/invoices', name: '~/Code/invoices' }] }],
   'GET code/:id/files': (b, q, id) => threadOf(id).messages.length > 1 ? PARTS : [],
   'GET code/:id/file': async (b, q) => ({ text: PARTS.includes(q.get('path')) ? await textOf(POUR + q.get('path')) : '' }),
   'GET code/:id/diff': async (b, q, id) => ({ git: true, text: id === 'pourover' ? await textOf('/demo/pourover.diff') : '' }),

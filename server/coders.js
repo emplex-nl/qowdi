@@ -1,4 +1,4 @@
-// Claude Code or Codex answers in a chat or session instead of Qowdi's own model. Qowdi is the client here: it shows what they do and passes their questions on to the user.
+// Claude Code, Codex or OpenCode answers in a chat or session instead of Qowdi's own model. Qowdi is the client here: it shows what they do and passes their questions on to the user.
 // Protocol: https://agentclientprotocol.com
 import { relative, isAbsolute } from 'node:path';
 import { config, dir } from './config.js';
@@ -12,13 +12,16 @@ const kindOf = (engine) => engine.split('@')[0]; const placeOf = (engine) => eng
 export const partnerName = (engine) => PARTNERS[kindOf(engine)];
 // Which ones can answer: on the server, or on a computer of this user that is online
 export function partners(userId) { return [...partnersHere().map((kind) => ({ kind, on: '' })), ...computers(userId).flatMap((c) => c.partners.map((kind) => ({ kind, on: c.id, name: c.name })))]; }
-// Who answers the next message, as chosen in Settings. '' is Qowdi's own model, which agents and everything that runs by itself always use.
+// Who answers the next message: what was chosen for the session, otherwise what Settings say. '' is a model of Qowdi itself, which agents and everything that runs by itself always use.
 // In a session the work happens where the project is; a chat uses the computer from Settings.
 export function answers(t) {
-  if (!config.partner || !['chat', 'code'].includes(t.kind) || t.origin === 'automation' || t.automation || !get('SELECT 1 FROM agents WHERE id=? AND plain=1', t.agent_id)) return '';
+  if (!['chat', 'code'].includes(t.kind) || t.origin === 'automation' || t.automation || !get('SELECT 1 FROM agents WHERE id=? AND plain=1', t.agent_id)) return '';
+  if (t.kind === 'code' && t.provider) return PARTNERS[t.provider] ? t.provider : ''; if (!config.partner) return '';
   return t.kind === 'code' ? kindOf(config.partner) : config.partner;
 }
-const gone = (code, kind, where) => code === 66 ? `${PARTNERS[kind]} is not installed on ${where}.` : code === 67 ? `${PARTNERS[kind]} needs Node.js 22 or newer on ${where}.` : code === 68 ? `${PARTNERS[kind]} could not be set up on ${where}. Check its internet connection and try again.` : `${PARTNERS[kind]} stopped on ${where}.`;
+// And where a model of Qowdi itself runs: on this computer or at OpenRouter
+export const runsOn = (t) => ['local', 'openrouter'].includes(t.provider) ? t.provider : config.engine;
+const gone = (code, kind, where) => code === 66 ? `${PARTNERS[kind]} is not installed on ${where}.` : code === 67 ? `${PARTNERS[kind]} needs Node.js 22 or newer on ${where}.` : code === 68 ? `${PARTNERS[kind]} could not be set up on ${where}. Check its internet connection and try again.` : code === 69 ? `${PARTNERS[kind]} on ${where} is too old. Update it there and try again.` : `${PARTNERS[kind]} stopped on ${where}.`;
 
 async function connect(thread, cwd, where, look) {
   const kind = kindOf(thread.engine); const device = placeOf(thread.engine); let on = hands(thread, cwd);
@@ -67,9 +70,9 @@ export function partnerModels(userId) {
     catch (x) { throw x.code === -32000 ? new Error(signIn({ kind, where })) : x; } finally { s?.close(); }
   })(); seen.set(key, { at: Date.now(), work }); work.catch(() => seen.delete(key)); return work;
 }
-const away = (kind, device, where) => device ? `${where} is offline. Open Qowdi there, or choose something else in Settings, Models.` : `${PARTNERS[kind]} is not installed on ${where}. Choose something else in Settings, Models.`;
+const away = (kind, device, where, own) => own ? `${PARTNERS[kind]} is not installed on ${where}. Install it there, or start a new session with something else.` : device ? `${where} is offline. Open Qowdi there, or choose something else in Settings, Models.` : `${PARTNERS[kind]} is not installed on ${where}. Choose something else in Settings, Models.`;
 const said = (e) => String(e.data?.message || e.data?.details || e.message || 'Something went wrong.').slice(0, 400);
-const signIn = (s) => `Sign in to ${PARTNERS[s.kind]} on ${s.where} first: open a terminal there and run ${s.kind === 'claude' ? 'claude' : 'codex login'} once.`;
+const signIn = (s) => `Sign in to ${PARTNERS[s.kind]} on ${s.where} first: open a terminal there and run ${{ claude: 'claude', codex: 'codex login', opencode: 'opencode auth login' }[s.kind]} once.`;
 
 export function closeCoder(threadId) { open.get(threadId)?.close(); }
 export const closeCoders = () => { for (const s of [...open.values()]) s.close(); };
@@ -81,11 +84,13 @@ export async function askPartner({ thread, cwd, host, content, before, trust, si
   const device = placeOf(thread.engine); const where = device ? config.partnerOn || 'that computer' : thread.place === 'device' ? thread.device || 'that computer' : host;
   let s = open.get(thread.id); if (s && (s.engine !== thread.engine || (!device && s.cwd !== cwd))) { s.close(); s = null; }
   try {
-    if (!s && !partners(thread.user_id).some((p) => p.kind === kindOf(thread.engine) && p.on === (device || (thread.place === 'device' ? thread.device_id : '')))) throw new Error(away(kindOf(thread.engine), device, where));
+    if (!s && !partners(thread.user_id).some((p) => p.kind === kindOf(thread.engine) && p.on === (device || (thread.place === 'device' ? thread.device_id : '')))) throw new Error(away(kindOf(thread.engine), device, where, !!thread.provider));
     s ||= await unless(signal, connect(get('SELECT * FROM threads WHERE id=?', thread.id), cwd, where), (late) => late.close()); clearTimeout(s.timer); s.stopping = false;
     const mode = s.kind === 'claude' ? 'default' : thread.place !== 'cloud' && trust === 'ask' ? 'read-only' : 'workspace-write';
-    if (s.modes?.availableModes?.some((m) => m.id === mode) && s.mode !== mode) { await s.call('session/set_mode', { sessionId: s.id, modeId: mode }, 30_000); s.mode = mode; }
-    else if (!s.mode && s.modes?.currentModeId !== mode) throw new Error(`This version of ${PARTNERS[s.kind]} can not ask before it acts. Update Qowdi.`);
+    const shy = new Error(`This version of ${PARTNERS[s.kind]} can not ask before it acts. Update Qowdi.`);
+    if (s.kind === 'opencode') { if (!await choose(s, 'mode', 'build')) throw shy; }
+    else if (s.modes?.availableModes?.some((m) => m.id === mode) && s.mode !== mode) { await s.call('session/set_mode', { sessionId: s.id, modeId: mode }, 30_000); s.mode = mode; }
+    else if (!s.mode && s.modes?.currentModeId !== mode) throw shy;
     const want = chosen(s.kind); if (want.model && !await choose(s, 'model', want.model)) throw new Error(`${PARTNERS[s.kind]} on ${where} does not have the model ${want.model}. Choose another one in Settings, Models.`); await choose(s, 'thought_level', want.effort);
     const told = show({ s, message, allow }); s.on = told;
     const prompt = content.flatMap((p) => p.type === 'text' ? [{ type: 'text', text: p.text }] : s.images && /^data:([\w/+.-]+);base64,(.+)$/s.test(p.image_url?.url) ? [{ type: 'image', mimeType: RegExp.$1, data: RegExp.$2 }] : []);

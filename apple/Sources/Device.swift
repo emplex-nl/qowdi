@@ -90,7 +90,7 @@ import WebKit
         for _ in 0..<80 { if on { await line?.lend(folders); return }; try await Task.sleep(for: .milliseconds(100)) }
         throw Oops("This Mac could not connect to Qowdi. Try again in a moment.")
     }
-    private var view: [String: Any] { ["id": id, "name": name, "folders": folders, "look": true] }
+    private var view: [String: Any] { ["id": id, "name": name, "folders": folders, "partners": Partner.here(), "look": true] }
     private func tell() { let p = Page.shared; if p.atHome { p.web.callAsyncJavaScript("dispatchEvent(new CustomEvent('qowdi:device', { detail: device }))", arguments: ["device": view], in: nil, in: .page) } }
 }
 

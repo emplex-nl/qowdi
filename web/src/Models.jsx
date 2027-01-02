@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useLoad } from './lib.js';
 import { Loaded, Sheet, Text } from './ui.jsx';
 
-export const PARTNERS = { claude: 'Claude', codex: 'Codex' };
 export const price = (m, kind = 'chat') => kind !== 'chat' ? '' : m.input + m.output === 0 ? 'Free' : `$${+m.input.toFixed(2)} in · $${+m.output.toFixed(2)} out`;
 // Search and choose a model from OpenRouter
 export function Pick({ kind = 'chat', title, now, onPick, onClose }) {

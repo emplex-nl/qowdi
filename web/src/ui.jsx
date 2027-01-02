@@ -1,9 +1,9 @@
 import { ActionIcon, Button, Checkbox, DropdownMenu, Empty, Input, InputPassword, Modal, RadioGroup, Segmented, Select, Skeleton, Switch, TextArea } from '@lobehub/ui';
-import { ArrowDown, ArrowLeft, ArrowUp, Bell, Brain, Check as Tickmark, ChevronDown, Cloud, Code, Copy, Download, Ellipsis, ExternalLink, Eye, FileCode, Folder, FolderGit2, FolderOpen, GitBranch, GitPullRequest, Globe, History, Image, KeyRound, Laptop, LogOut, Mail, Menu, Mic, MicOff, Moon, PanelLeftClose, Paperclip, Pause, Pencil, Phone, Pin, PinOff, Play, Plus, RotateCw, Search, Settings2, Smartphone, Square, SquarePen, MessageCircle, Sun, Telescope, Terminal, Trash2, Volume2, VolumeX, Workflow, X, CreditCard, LockKeyhole } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Bell, Brain, Check as Tickmark, ChevronDown, Cloud, Code, Copy, Download, Ellipsis, ExternalLink, Eye, FileCode, Folder, FolderGit2, FolderOpen, GitBranch, GitPullRequest, Globe, History, Image, KeyRound, Laptop, LogOut, Mail, Menu, Mic, MicOff, Moon, PanelLeftClose, Paperclip, Pause, Pencil, Phone, Pin, PinOff, Play, Plus, RotateCw, Search, Settings2, Smartphone, Square, SquarePen, Server, MessageCircle, Sun, Telescope, Terminal, Trash2, Volume2, VolumeX, Workflow, X, CreditCard, LockKeyhole } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { attempt, go, last, store, useMode, useStore } from './lib.js';
 
-const ICONS = { card: CreditCard, lock: LockKeyhole, automation: Workflow, check: Tickmark, open: ExternalLink, phone: Smartphone, play: Play, laptop: Laptop, down: ArrowDown, cloud: Cloud, copy: Copy, download: Download, more: Ellipsis, artifact: FileCode, folder: Folder, pr: GitPullRequest, edit: Pencil, pin: Pin, unpin: PinOff, search: Search, research: Telescope, terminal: Terminal, volume: Volume2, eye: Eye, pause: Pause, back: ArrowLeft, send: ArrowUp, bell: Bell, think: Brain, code: Code, tree: FolderOpen, git: GitBranch, screen: Globe, history: History, pictures: Image, platform: KeyRound, out: LogOut, mail: Mail, menu: Menu, mic: Mic, muted: MicOff, quiet: VolumeX, less: ChevronDown, moon: Moon, fold: PanelLeftClose, clip: Paperclip, call: Phone, plus: Plus, reload: RotateCw, settings: Settings2, stop: Square, write: SquarePen, chat: MessageCircle, sun: Sun, trash: Trash2, close: X };
+const ICONS = { server: Server, card: CreditCard, lock: LockKeyhole, automation: Workflow, check: Tickmark, open: ExternalLink, phone: Smartphone, play: Play, laptop: Laptop, down: ArrowDown, cloud: Cloud, copy: Copy, download: Download, more: Ellipsis, artifact: FileCode, folder: Folder, pr: GitPullRequest, edit: Pencil, pin: Pin, unpin: PinOff, search: Search, research: Telescope, terminal: Terminal, volume: Volume2, eye: Eye, pause: Pause, back: ArrowLeft, send: ArrowUp, bell: Bell, think: Brain, code: Code, tree: FolderOpen, git: GitBranch, screen: Globe, history: History, pictures: Image, platform: KeyRound, out: LogOut, mail: Mail, menu: Menu, mic: Mic, muted: MicOff, quiet: VolumeX, less: ChevronDown, moon: Moon, fold: PanelLeftClose, clip: Paperclip, call: Phone, plus: Plus, reload: RotateCw, settings: Settings2, stop: Square, write: SquarePen, chat: MessageCircle, sun: Sun, trash: Trash2, close: X };
 export const Icon = ({ name, size = 18 }) => { const I = ICONS[name]; return <I size={size} aria-hidden="true" />; };
 export const IconButton = ({ icon, label, on, ...p }) => { const b = <ActionIcon icon={ICONS[icon]} title={label} aria-label={label} active={on} {...(on !== undefined && { 'aria-pressed': !!on })} {...(p.href ? { tabIndex: -1, 'aria-hidden': true } : p)} />; return p.href ? <a className={`iconlink ${p.className || ''}`} href={p.href} aria-label={label}>{b}</a> : b; };
 
@@ -45,7 +45,7 @@ export const Page = ({ title, back, actions, wide, full, bare, children, sub }) 
 
 // The sidebar on a phone. It lives inside the app, not on top of the page: iOS blurs and cuts off what floats over an installed web app.
 export function Slide({ title, children }) {
-  const open = useStore((s) => s.menu); const box = useRef(null); const veil = useRef(null); const drag = useRef(null); const back = useRef(null); const [was, setWas] = useState(false); const close = () => store.set({ menu: false });
+  const open = useStore((s) => s.menu); const box = useRef(null); const veil = useRef(null); const drag = useRef(null); const all = useRef(null); const back = useRef(null); const [was, setWas] = useState(false); const close = () => store.set({ menu: false });
   useEffect(() => { if (open) setWas(true); }, [open]);
   useEffect(() => {
     if (!open) return; back.current = document.activeElement; if (back.current?.matches?.('input, textarea')) back.current.blur(); box.current?.focus({ preventScroll: true });
@@ -57,5 +57,24 @@ export function Slide({ title, children }) {
   const touch = { onTouchStart: (e) => { const t = e.touches[0]; drag.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: e.timeStamp, go: 0 } : null; },
     onTouchMove: (e) => { const d = drag.current; if (!d) return; const x = e.touches[0].clientX - d.x; const y = e.touches[0].clientY - d.y; if (!d.on) { if (Math.abs(y) > 10 && Math.abs(y) > Math.abs(x)) { drag.current = null; return; } if (x > -10) return; d.on = true; } d.go = Math.min(0, x + 10); place(d.go); },
     onTouchEnd: (e) => { const d = drag.current; drag.current = null; if (!d?.on) return; place(null); if (d.go < -90 || (d.go < -25 && e.timeStamp - d.at < 250)) close(); }, onTouchCancel: () => { if (drag.current?.on) place(null); drag.current = null; } };
-  return <div className={`slide ${open ? 'open' : ''}`} inert={!open} {...touch}><div ref={veil} className="veil" onClick={close} /><div ref={box} className="drawer" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}><header><strong className="grow">{title}</strong><IconButton icon="close" label="Close" onClick={close} /></header>{(open || was) && children}</div></div>;
+  // A swipe from the left opens it, and it follows your finger. In a browser the edges would go back or forward a page, so a touch there is ours, and a tap or a scroll that starts there is passed on.
+  useEffect(() => {
+    let d = null; const phone = matchMedia('(max-width: 820px)'); const sideways = (e) => { for (; e && e !== document.body; e = e.parentElement) if (e.scrollLeft > 0 || e.matches('input[type=range], [role=slider]')) return true; return false; };
+    const tall = (e) => { for (; e; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; return null; };
+    const start = (e) => {
+      d = null; if (!phone.matches || e.touches.length !== 1) return; const t = e.touches[0]; const el = e.target; const edge = e.cancelable && (t.clientX < 20 || t.clientX > innerWidth - 20); if (edge) e.preventDefault();
+      const mine = t.clientX < innerWidth / 2 && !store.get().menu && !el.closest('[role=dialog], .call') && !sideways(el) && !String(getSelection()); if (edge || mine) d = { el, edge, mine, x: t.clientX, y: t.clientY, last: t.clientY, at: e.timeStamp, go: 0 };
+    };
+    const move = (e) => {
+      if (!d) return; if (e.touches.length !== 1) { if (d.on) end(e); d = null; return; } const t = e.touches[0]; const x = t.clientX - d.x; const y = t.clientY - d.y;
+      if (!d.way) { if (Math.hypot(x, y) < 10) return; d.way = d.mine && x > Math.abs(y) * 1.2 ? 'open' : Math.abs(y) > Math.abs(x) ? 'scroll' : 'none'; if (d.way === 'open') { d.on = true; setWas(true); all.current.classList.add('drag'); document.activeElement?.matches('input, textarea') && document.activeElement.blur(); } else if (!d.edge) { d = null; return; } else if (d.way === 'scroll') d.box = tall(d.el); }
+      if (d.on) { if (e.cancelable) e.preventDefault(); d.go = Math.max(0, x - 10); place(Math.min(0, d.go - box.current.offsetWidth)); } else if (d.box) d.box.scrollTop -= t.clientY - d.last; d.last = t.clientY;
+    };
+    const end = (e) => {
+      const g = d; d = null; if (!g) return; if (g.on) { if (e.type === 'touchend' && (g.go > 90 || (g.go > 25 && e.timeStamp - g.at < 250))) store.set({ menu: true }); all.current.classList.remove('drag'); return place(null); }
+      if (!g.edge || g.way || e.type !== 'touchend' || e.timeStamp - g.at > 600) return; const o = { bubbles: true, cancelable: true, clientX: g.x, clientY: g.y }; g.el.dispatchEvent(new MouseEvent('mousedown', o)); g.el.closest('input, textarea, button, a, [tabindex]')?.focus({ preventScroll: true }); g.el.dispatchEvent(new MouseEvent('mouseup', o)); g.el.dispatchEvent(new MouseEvent('click', { ...o, detail: 1 }));
+    };
+    const on = [['touchstart', start], ['touchmove', move], ['touchend', end], ['touchcancel', end]]; for (const [n, f] of on) document.addEventListener(n, f, { passive: false }); return () => { for (const [n, f] of on) document.removeEventListener(n, f); };
+  }, []);
+  return <div ref={all} className={`slide ${open ? 'open' : ''}`} inert={!open} {...touch}><div ref={veil} className="veil" onClick={close} /><div ref={box} className="drawer" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}><header><strong className="grow">{title}</strong><IconButton icon="close" label="Close" onClick={close} /></header>{(open || was) && children}</div></div>;
 }

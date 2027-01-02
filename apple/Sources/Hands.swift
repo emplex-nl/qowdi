@@ -117,7 +117,7 @@ nonisolated final class Running: @unchecked Sendable {
         child = try Child([Shell.mine, "-l", "-i"], cwd: cwd, env: env, size: size, heard: { let s = text.add($0); if !s.isEmpty { log(s) } }, ended: { code in me.ready.wait(); me.clear?(); exit(code) })
         me.clear = { [self] in child.drain(); clear() }; me.ready.signal()
     }
-    /// Claude Code or Codex, with the sign-in it has on this Mac. Which program runs is fixed in the app; a server only picks one of the two.
+    /// Claude Code, Codex or OpenCode, with the sign-in it has on this Mac. Which program runs is fixed in the app; a server only picks one of them.
     init(_ cwd: String, partner kind: String, log: @escaping @Sendable (String) -> Void, exit: @escaping @Sendable (Int) -> Void) throws {
         guard Partner.all.contains(kind), let file = Bundle.main.path(forResource: "partner", ofType: "sh") else { throw Oops("Update Qowdi on this Mac first.") }
         want = 0; let text = Runes(); let me = Late(); let env = ProcessInfo.processInfo.environment.filter { ["HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR"].contains($0.key) }.merging(["PATH": Shell.path]) { $1 }
@@ -153,8 +153,8 @@ nonisolated final class Running: @unchecked Sendable {
 }
 
 nonisolated enum Partner {
-    static let all = ["claude", "codex"]
-    static func here() -> [String] { all.filter { name in ["\(NSHomeDirectory())/.local/bin", "\(NSHomeDirectory())/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"].contains { FileManager.default.isExecutableFile(atPath: "\($0)/\(name)") } } }
+    static let all = ["claude", "codex", "opencode"]
+    static func here() -> [String] { all.filter { name in ["\(NSHomeDirectory())/.local/bin", "\(NSHomeDirectory())/.claude/local", "\(NSHomeDirectory())/.opencode/bin", "/opt/homebrew/bin", "/usr/local/bin"].contains { FileManager.default.isExecutableFile(atPath: "\($0)/\(name)") } } }
 }
 
 nonisolated enum Files {

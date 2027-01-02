@@ -15,7 +15,7 @@ import { HOME, ROOT, config, saveConfig, saveSecret, secret } from './config.js'
 import { all, get, id, insert, now, parse, run, update, plainOf } from './db.js';
 import { canShrink, engineState, freeMemory, stopAll, warm, warmCall } from './engine.js';
 import { computers, folderOn, hands, online, reach } from './devices.js';
-import { answers, closeCoder, forget, partnerModels, partners } from './coders.js';
+import { answers, closeCoder, forget, partnerModels, partners, runsOn } from './coders.js';
 import { fileOf, saveFile } from './files.js';
 import { commitOf, gitOf } from './git.js';
 import { fail } from './fail.js';
@@ -62,7 +62,7 @@ const codeOn = async (t) => { if (t.place === 'device') await reach(t); return h
 const codeNow = (t) => { try { return t.place === 'cloud' ? existsSync(folder(t.id)) ? hands(t, realpathSync(folder(t.id))) : null : hands(t, t.place ? t.cwd : projectPath(t.cwd)); } catch { return null; } };
 const home = (p) => p.replace(homedir(), '~').replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, '~');
 const isPlain = (agentId) => !!get('SELECT 1 FROM agents WHERE id=? AND plain=1', agentId);
-const threadView = (t) => ({ id: t.id, agentId: isPlain(t.agent_id) ? '' : t.agent_id, created: t.created, kind: t.kind, title: t.title, cwd: t.cwd, folder: t.place === 'cloud' ? '' : home(t.cwd), trust: t.trust, origin: t.origin, device: t.device, deviceId: t.device_id, online: online(t), place: t.place || 'local', host, repo: t.repo, base: t.base, branch: t.branch, pr: t.pr, automation: t.automation, engine: answers(t), project: t.project, pinned: !!t.pinned, updated: t.updated, busy: agentLoop.busy(t.id), app: apps.running(t.id) });
+const threadView = (t) => ({ id: t.id, agentId: isPlain(t.agent_id) ? '' : t.agent_id, created: t.created, kind: t.kind, title: t.title, cwd: t.cwd, folder: t.place === 'cloud' ? '' : home(t.cwd), trust: t.trust, origin: t.origin, device: t.device, deviceId: t.device_id, online: online(t), place: t.place || 'local', host, repo: t.repo, base: t.base, branch: t.branch, pr: t.pr, automation: t.automation, engine: answers(t), provider: answers(t).split('@')[0] || runsOn(t), project: t.project, pinned: !!t.pinned, updated: t.updated, busy: agentLoop.busy(t.id), app: apps.running(t.id) });
 const agentFields = (b, partial) => {
   const o = {};
   if (!partial || b.name !== undefined) { o.name = text(b.name, 40); if (!o.name) fail(400, 'Give your agent a name.'); }
@@ -78,6 +78,11 @@ const agentFields = (b, partial) => {
 function planned(agent, b, kind) {
   let r; try { r = agentLoop.plan(agent, { ...b, ...agentLoop.cleanRule(b.rule) }, kind); } catch (e) { fail(400, e.message); }
   if (r.same) fail(409, `${r.same.title} is already on the list.`); return { id: r.item.id };
+}
+// What a session runs with has to be there, at the place where it works. Nothing chosen means: as Settings say.
+function providerFor(c, name, on) {
+  if (!name) return ''; if (name === 'local') return engineState().installed.chat ? name : fail(400, 'No local model is installed yet. Install one first.'); if (name === 'openrouter') return secret('OPENROUTER_API_KEY') ? name : fail(400, 'Add an OpenRouter key first.');
+  return partners(c.user.id).some((p) => p.kind === name && p.on === on) ? name : fail(400, 'That is not installed there.');
 }
 const needs = (u) => get("SELECT (SELECT COUNT(*) FROM approvals WHERE user_id=? AND status='waiting')+(SELECT COUNT(*) FROM feed WHERE user_id=? AND need=1) n", u, u).n;
 const setCookie = (c, token) => c.res.setHeader('Set-Cookie', `qowdi=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? 60 * 24 * 3600 : 0}${https(c) ? '; Secure' : ''}`);
@@ -157,7 +162,7 @@ export const api = {
     c.send(200, { latest: list[0]?.id || '', more: to < list.length, chats: list.slice(from, to).reverse().map((t) => ({ thread: threadView(t), messages: agentLoop.messagesOf(t.id), approvals: waiting(t) })) });
   },
   'GET /api/threads'(c) { const kind = c.query.get('kind') || 'chat'; const agent = c.query.get('agent'); c.send(200, all(`SELECT * FROM threads WHERE user_id=? AND automation='' AND ${kind === 'all' ? "kind IN ('chat','code')" : 'kind=?'} ${agent ? 'AND agent_id=?' : ''} ORDER BY pinned<>'' DESC,updated DESC LIMIT 300`, c.user.id, ...(kind === 'all' ? [] : [kind]), ...(agent ? [agent] : [])).map(threadView)); },
-  async 'POST /api/threads'(c) { const b = await c.json(); const a = agentFor(c, b); const code = b.kind === 'code'; const cloud = code && b.cloud ? cleanTask(b) : undefined; const on = code && !cloud ? await folderOn(c.user.id, text(b.deviceId, 60), typeof b.cwd === 'string' ? b.cwd : '') : undefined; c.send(200, threadView(agentLoop.newThread(a, { kind: code ? 'code' : 'chat', title: text(b.title, 80), ...from(c), ...(on && { device: on.device }), cloud, on, project: !code && b.project ? own('projects', c, text(b.project)).id : '', cwd: on?.cwd || '', trust: code && TRUST.includes(b.trust) ? b.trust : '' }))); },
+  async 'POST /api/threads'(c) { const b = await c.json(); const a = agentFor(c, b); const code = b.kind === 'code'; const cloud = code && b.cloud ? cleanTask(b) : undefined; const on = code && !cloud ? await folderOn(c.user.id, text(b.deviceId, 60), typeof b.cwd === 'string' ? b.cwd : '') : undefined; const provider = code ? providerFor(c, text(b.provider, 20), on?.device_id || '') : ''; c.send(200, threadView(agentLoop.newThread(a, { provider, kind: code ? 'code' : 'chat', title: text(b.title, 80), ...from(c), ...(on && { device: on.device }), cloud, on, project: !code && b.project ? own('projects', c, text(b.project)).id : '', cwd: on?.cwd || '', trust: code && TRUST.includes(b.trust) ? b.trust : '' }))); },
   'GET /api/threads/:id': (c) => { const t = own('threads', c); c.send(200, { thread: threadView(t), messages: agentLoop.messagesOf(t.id), approvals: all("SELECT id,title,detail,repeatable FROM approvals WHERE thread_id=? AND status='waiting'", t.id).map((a) => ({ ...a, detail: parse(a.detail) })) }); },
   async 'PATCH /api/threads/:id'(c) { const t = own('threads', c); const b = await c.json();
     update('threads', c.params.id, { ...(b.title !== undefined && { title: text(b.title, 80) }), ...(TRUST.includes(b.trust) && { trust: b.trust }), ...(b.pinned !== undefined && { pinned: b.pinned ? '1' : '' }), ...(b.project !== undefined && { project: b.project ? own('projects', c, text(b.project)).id : '' }) }); emit(c.user.id, 'changed', { what: 'threads' }); c.send(200, threadView(own('threads', c))); },
@@ -332,13 +337,13 @@ export const api = {
     if (b.engine) { if (!['local', 'openrouter'].includes(b.engine)) fail(400, 'Unknown choice.'); if (b.engine === 'local' && !engineState().installed.chat) fail(400, 'No local model is installed yet. Install one first.'); if (b.engine === 'openrouter' && !secret('OPENROUTER_API_KEY')) fail(400, 'Add an OpenRouter key first.'); if (b.engine !== config.engine) { agentLoop.stopAllTurns(); saveConfig({ engine: b.engine }); await stopAll(); warm(); } }
     if (b.memory) { if (!['full', 'balanced', 'low'].includes(b.memory)) fail(400, 'Unknown choice.'); if (b.memory !== config.memory) { const again = 'low' === b.memory || 'low' === config.memory; if (again) agentLoop.stopAllTurns(); saveConfig({ memory: b.memory }); if (again) await stopAll(); warm(); } }
     if (b.partner !== undefined) { const p = b.partner && partners(c.user.id).find((x) => (x.on ? `${x.kind}@${x.on}` : x.kind) === b.partner); if (b.partner && !p) fail(400, 'That is not installed there, or that computer is offline.'); saveConfig({ partner: b.partner || '', partnerOn: p?.name || '' }); }
-    for (const [k, list, what] of [['partnerModel', 'models', 'model'], ['partnerEffort', 'efforts', 'effort']]) if (b[k] !== undefined) { if (!config.partner) fail(400, 'Choose Claude or Codex first.'); const all = (await partnerModels(c.user.id).catch((e) => fail(409, e.message)))[list]; if (!all.some((x) => x.id === b[k])) fail(400, all.length ? `Choose one of: ${all.map((x) => x.id).join(', ')}.` : 'There is nothing to choose here.'); const kind = config.partner.split('@')[0]; saveConfig({ partnerModels: { [kind]: { ...config.partnerModels[kind], [what]: b[k] } } }); }
+    for (const [k, list, what] of [['partnerModel', 'models', 'model'], ['partnerEffort', 'efforts', 'effort']]) if (b[k] !== undefined) { if (!config.partner) fail(400, 'Choose Claude, Codex or OpenCode first.'); const all = (await partnerModels(c.user.id).catch((e) => fail(409, e.message)))[list]; if (!all.some((x) => x.id === b[k])) fail(400, all.length ? `Choose one of: ${all.map((x) => x.id).join(', ')}.` : 'There is nothing to choose here.'); const kind = config.partner.split('@')[0]; saveConfig({ partnerModels: { [kind]: { ...config.partnerModels[kind], [what]: b[k] } } }); }
     if (b.welcome === false) saveConfig({ welcome: false });
     if (typeof b.lan === 'boolean') await setLan(b.lan).catch((e) => fail(500, `Could not open the door: ${e.message}`));
     if (config.engine === 'openrouter') await loadVoices().catch(() => {});
     emit(c.user.id, 'changed', { what: 'status' }); c.send(200, await status(c.user.id));
   },
-  async 'GET /api/partner/models'(c) { if (!config.partner) fail(404, 'Choose Claude or Codex first.'); c.send(200, await partnerModels(c.user.id).catch((e) => fail(409, e.message))); },
+  async 'GET /api/partner/models'(c) { if (!config.partner) fail(404, 'Choose Claude, Codex or OpenCode first.'); c.send(200, await partnerModels(c.user.id).catch((e) => fail(409, e.message))); },
   async 'POST /api/memory/free'(c) { if (!await freeMemory()) fail(409, 'The model is working. Try again when it is done.'); emitAll('changed', { what: 'status' }); c.send(200, {}); },
   async 'GET /api/openrouter/models'(c) { const kind = c.query.get('kind') || 'chat'; const q = { image: '?output_modalities=image', speech: '?output_modalities=speech', transcribe: '?output_modalities=transcription' }[kind] || ''; const r = await fetch(`https://openrouter.ai/api/v1/models${q}`, { signal: AbortSignal.timeout(15_000) }); if (!r.ok) fail(502, 'OpenRouter did not answer.'); const d = await r.json(); c.send(200, d.data.filter((m) => !/^~|:batch$/.test(m.id) && (kind !== 'chat' || m.supported_parameters?.includes('tools'))).map((m) => ({ id: m.id, name: m.name, input: Number(m.pricing?.prompt) * 1e6, output: Number(m.pricing?.completion) * 1e6, voices: m.supported_voices || undefined }))); },
   'POST /api/playground': (c) => platform['POST /v1/chat/completions'](c),

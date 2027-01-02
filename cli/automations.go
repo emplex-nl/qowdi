@@ -2,7 +2,7 @@ package main
 
 import "fmt"
 
-// Coding tasks that start by themselves, in the cloud
+// Coding tasks that start by themselves, on the server
 var triggers = [][2]string{{"push", "A push"}, {"pull", "A new pull request"}, {"issue", "A new issue"}, {"checks", "Failed checks"}, {"release", "A new release"}, {"time", "At set times"}}
 var yesNo = [][2]string{{"yes", "Yes"}, {"no", "No"}}
 

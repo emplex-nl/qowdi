@@ -18,7 +18,7 @@ You chat with it, call it, let it browse, have it make pictures, give it work fo
 - **Code on your Mac.** Point an agent at a project folder. It works right there, with your own shell and tools, and shows each change before it makes it.
 ![Coding with a change to approve](docs/images/code.png)
 
-- **Code in the cloud.** Name a GitHub repository. The agent works on its own copy in a sandbox and ends in a pull request.
+- **Code on your server.** Name a GitHub repository. The agent works on its own copy in a sandbox and ends in a pull request.
 - **A vault for each agent.** Logins, cards and keys it can use without ever seeing them. Each one works on its own site only, and paying always asks you first.
 - **Mailboxes.** Give an agent a mailbox: Gmail, iCloud, Zoho, Fastmail, Yahoo, any IMAP server, an MCP server, or an address on your own domain. It starts when mail comes in, tells you what matters and writes back when you allow it.
 - **Automations.** Coding tasks that start by themselves: at set times, on a push, a pull request, an issue, failed checks or a release.
@@ -59,7 +59,7 @@ Setup looks at your computer and suggests one. You can switch at any time in Set
 
 With [OpenRouter](https://openrouter.ai) your messages go to the company that runs the model, and you pay that company for what you use. Give the key a spending limit. With local models your messages stay on your computer, apart from what an agent looks up on the web.
 
-**Tested on:** Apple Silicon Macs, every day. The Linux version is built and its programs are checked, but nobody has run a server on Linux day to day yet. Local pictures and the sandbox for cloud sessions exist on the Mac only. There is no Windows version.
+**Tested on:** Apple Silicon Macs, every day. The Linux version is built and its programs are checked, but nobody has run a server on Linux day to day yet. Local pictures and the sandbox for sessions on the server exist on the Mac only. There is no Windows version.
 
 ## On your phone
 
@@ -88,11 +88,13 @@ qowdi remote ~/Projects/shop                # code in this folder from your phon
 
 Type `/` inside for every command, and `@` to name a file.
 
-Cloud sessions run on the computer that runs Qowdi, in a copy of the repository that is fenced off from your own files. To open pull requests, add a fine-grained GitHub token under **Settings, GitHub**, with write access to Contents and Pull requests. The agent never sees the token.
+Sessions on the server run on the computer that runs Qowdi, in a copy of the repository that is fenced off from your own files. To open pull requests, add a fine-grained GitHub token under **Settings, GitHub**, with write access to Contents and Pull requests. The agent never sees the token.
 
-## With Claude or Codex
+## With Claude, Codex or OpenCode
 
-Do you have Claude Code or Codex on your server, or on a computer that runs Qowdi? Then they can answer your chats and code sessions. Choose one under **Settings, Models**, with the model and how long it thinks. In the terminal it is `qowdi engine claude opus`. They use the account you signed in with there. Your agents, calls and automations keep using your own models.
+Do you have Claude Code, Codex or OpenCode on your server, or on a computer that runs Qowdi? Then a new code session lets you choose between them, OpenRouter and your own models: first who does the work, then whether it runs on your computer or on the server. In the terminal it is `qowdi code --with codex`.
+
+They can also answer your chats. Choose the usual one under **Settings, Models**, with the model and how long it thinks, or with `qowdi engine claude opus`. They use the account you signed in with there. Your agents, calls and automations keep using your own models.
 
 ## In your editor
 

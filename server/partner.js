@@ -1,13 +1,13 @@
-// Claude Code and Codex on this computer, as a program to talk to. They work with the sign-in of the person whose computer it is, and ask before they act.
+// Claude Code, Codex and OpenCode on this computer, as a program to talk to. They work with the sign-in of the person whose computer it is, and ask before they act.
 import { spawn } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
-export const PARTNERS = { claude: 'Claude', codex: 'Codex' };
+export const PARTNERS = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode' };
 const SCRIPT = join(import.meta.dirname, 'partner.sh');
-const path = () => [join(homedir(), '.local/bin'), join(homedir(), '.claude/local'), dirname(process.execPath), ...(process.env.PATH || '/usr/bin:/bin').split(':'), '/opt/homebrew/bin', '/usr/local/bin'];
+const path = () => [join(homedir(), '.local/bin'), join(homedir(), '.claude/local'), join(homedir(), '.opencode/bin'), dirname(process.execPath), ...(process.env.PATH || '/usr/bin:/bin').split(':'), '/opt/homebrew/bin', '/usr/local/bin'];
 const has = (name) => path().some((d) => { try { accessSync(join(d, name), constants.X_OK); return true; } catch { return false; } });
 export const partnersHere = () => Object.keys(PARTNERS).filter((k) => process.env.QOWDI_PARTNER || has(k));
 const running = new Set();

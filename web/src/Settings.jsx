@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { renderSVG } from 'uqr';
 import { ago, attempt, del, get, loadMe, patch, post, store, tell, useLoad, useStore } from './lib.js';
 import { Area, Btn, Check, Choices, Choose, Do, Field, Form, IconButton, Loaded, Nothing, Page, Sheet, Sub, Sure, Text, Tick } from './ui.jsx';
-import { PARTNERS, Pick } from './Models.jsx';
+import { Pick } from './Models.jsx';
+import { Logo, nameOf } from './providers.jsx';
 import { Missing } from './Install.jsx';
 import { Memories } from './Agents.jsx';
 import { Mailboxes } from './Mailboxes.jsx';
@@ -14,15 +15,15 @@ const JOBS = [['chat', 'Chat'], ['image', 'Images'], ['speech', 'Voice'], ['tran
 function Models() {
   const s = useStore((x) => x.me.status); const [pick, setPick] = useState(null); const [key, setKey] = useState(false); const [drop, setDrop] = useState(false);
   const choose = (engine) => attempt(async () => { if (engine === 'openrouter' && !s.hasKey) return setKey(true); await patch('settings', ['local', 'openrouter'].includes(engine) ? { engine, partner: '' } : { partner: engine }); await loadMe(); }, undefined);
-  // Claude and Codex on the server, and on other computers that are online now
-  const nameOf = (k) => PARTNERS[k.split('@')[0]]; const mine = s.partners || []; const own = mine.filter((p) => !p.on); const others = [...own, ...mine.filter((p) => p.on && !(p.name === s.host && own.some((o) => o.kind === p.kind)))].map((p) => [p.on ? `${p.kind}@${p.on}` : p.kind, p.on ? `${PARTNERS[p.kind]} on ${p.name}` : PARTNERS[p.kind], `Your own ${PARTNERS[p.kind]} account, signed in ${p.on ? 'there' : 'on the server'}`]);
+  // Claude, Codex and OpenCode on the server, and on other computers that are online now
+  const mine = s.partners || []; const own = mine.filter((p) => !p.on); const others = [...own, ...mine.filter((p) => p.on && !(p.name === s.host && own.some((o) => o.kind === p.kind)))].map((p) => [p.on ? `${p.kind}@${p.on}` : p.kind, p.on ? `${nameOf(p.kind)} on ${p.name}` : nameOf(p.kind), `Your own ${nameOf(p.kind)} account, signed in ${p.on ? 'there' : 'on the server'}`]);
   if (s.partner && !others.some(([k]) => k === s.partner)) others.push([s.partner, s.partnerOn ? `${nameOf(s.partner)} on ${s.partnerOn}` : nameOf(s.partner), 'Not available now']);
   const awake = Object.values(s.state.ready).some(Boolean);
   const memory = <section><div className="row"><h2 className="grow">Memory</h2>{awake && <Do busy="Freeing…" act={async () => { await post('memory/free'); await loadMe(); }}>Free up now</Do>}</div><Choices label="Memory" value={s.memory} onChange={(memory) => attempt(async () => { await patch('settings', { memory }); await loadMe(); }, undefined)} options={[['full', 'Always ready', 'Full speed. The model stays in memory.'], ['balanced', 'Balanced', 'Full speed. Leaves memory after 10 minutes without use.'], ['low', 'Low', s.shrinks ? 'About a third of the memory at half the speed or less. Leaves after 5 minutes.' : 'Leaves memory after 5 minutes without use.']]} /></section>;
   const local = <section><h2>On server</h2><ul className="list">{[...JOBS, ['embedding', 'File search']].map(([k, n]) => <li key={k} className="row"><span className="grow">{n}<br /><span className="muted small">{s.models.local[k]?.name || 'Not installed'}</span></span><span className="muted small">{s.state.ready[k] ? 'Ready' : s.models.local[k] ? 'Sleeping' : ''}</span></li>)}</ul><p className="muted small">{s.memoryGB} GB memory · {s.freeGB} GB storage free</p></section>;
   const openrouter = <section><h2>OpenRouter</h2><ul className="list"><li className="row"><span className="grow">Key<br /><span className="muted small">{s.hasKey ? 'Saved' : 'None'}</span></span>{s.hasKey && <Btn type="button"  onClick={() => setDrop(true)}>Remove</Btn>}<Btn type="button"  onClick={() => setKey(true)}>{s.hasKey ? 'Replace' : 'Add key'}</Btn></li>
       {JOBS.map(([k, n]) => <li key={k} className="row"><span className="grow" style={{ minWidth: 0 }}>{n}<br /><span className="muted small cut" style={{ display: 'block' }}>{s.models.openrouter[k]}</span></span><Btn type="button"  aria-label={`Change model for ${n.toLowerCase()}`} onClick={() => setPick([k, n])}>Change</Btn></li>)}</ul></section>;
-  return <><section><h2>Run models on</h2><Choices label="Run models on" value={s.partner || s.engine} onChange={choose} options={[['local', 'On server', s.state.installed.chat ? 'Private and free' : 'No model installed yet'], ['openrouter', 'OpenRouter', 'Larger models, paid per use. Messages leave your server.'], ...others]} />{!!s.partner && <p className="muted small">{nameOf(s.partner)} answers your chats and code sessions. Agents, calls and automations use {s.engine === 'openrouter' ? 'OpenRouter' : 'the models on your server'}.</p>}</section>
+  return <><section><h2>Run models on</h2><Choices label="Run models on" value={s.partner || s.engine} onChange={choose} options={[['local', 'Local models', s.state.installed.chat ? 'On your server, private and free' : 'No model installed yet'], ['openrouter', 'OpenRouter', 'Larger models, paid per use. Messages leave your server.'], ...others].map(([k, n, d]) => [k, <span className="where"><Logo of={k} size={16} />{n}</span>, d])} />{!!s.partner && <p className="muted small">{nameOf(s.partner)} answers your chats and new code sessions. Agents, calls and automations use {s.engine === 'openrouter' ? 'OpenRouter' : 'the models on your server'}.</p>}</section>
     {s.partner ? <Partner key={s.partner} name={nameOf(s.partner)} /> : s.engine === 'openrouter' ? openrouter : <>{local}{memory}</>}
     {(!s.state.installed.chat || (!s.partner && s.engine === 'local')) && <Missing />}
     {pick && <Pick kind={pick[0]} title={pick[1]} now={s.models.openrouter[pick[0]]} onClose={() => setPick(null)} onPick={(m) => attempt(async () => { await patch('settings', { openrouter: { [pick[0]]: m.id, ...(pick[0] === 'speech' && m.voices?.[0] && { voice: m.voices[0] }) } }); await loadMe(); setPick(null); }, 'Model changed')} />}
@@ -30,7 +31,7 @@ function Models() {
     {drop && <Sure title="Remove the OpenRouter key?" text="Qowdi switches back to local models." yes="Remove" onClose={() => setDrop(false)} onYes={async () => { if (s.engine === 'openrouter') await patch('settings', { engine: 'local' }); await patch('settings', { openrouterKey: '' }); await loadMe(); }} />}</>;
 }
 
-// What Claude or Codex offers comes from the program itself
+// What Claude, Codex or OpenCode offers comes from the program itself
 function Partner({ name }) {
   const of = useLoad('partner/models'); const save = (b) => attempt(async () => { await patch('settings', b); await of.reload(); }, 'Changed');
   const Row = ({ label, now, all, field }) => !!all.length && <li className="row"><span className="grow">{label}{all.find((x) => x.id === now)?.about && <span className="muted small lines">{all.find((x) => x.id === now).about}</span>}</span><Choose label={label} style={{ width: 'min(50%, 240px)', flex: 'none' }} value={now} popupMatchSelectWidth={false} placement="bottomRight" onChange={(v) => save({ [field]: v })} options={all.map((x) => [x.id, x.name])} /></li>;
@@ -53,9 +54,9 @@ function Memory() {
 function GitHub() {
   const on = useStore((s) => s.me.status.github); const hub = useLoad(on ? 'github' : null, ['status']); const [drop, setDrop] = useState(false);
   const form = <Form onSend={async (f, el) => { await patch('settings', { githubToken: f.token.trim() }); el.reset(); await loadMe(); hub.reload(); tell('GitHub connected'); }}>{(busy) => <><Field label="Access token" name="token" type="password" autoComplete="off" required placeholder="github_pat_…" /><p className="muted small"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Create a fine-grained token</a> with read and write access to Contents, Pull requests and Administration, which new repositories need.</p><div><Btn main loading={busy}>Connect</Btn></div></>}</Form>;
-  if (!on) return <section className="stack"><div><h2>Connect GitHub</h2><p className="muted">Cloud sessions work on your repositories, open pull requests and push new projects.</p></div>{form}</section>;
+  if (!on) return <section className="stack"><div><h2>Connect GitHub</h2><p className="muted">Sessions on the server work on your repositories, open pull requests and push new projects.</p></div>{form}</section>;
   return <><section><h2>GitHub</h2><Loaded of={hub}>{(h) => <ul className="list"><li className="row"><span className="tx"><span className="t">{h.login}</span><span className="d">{h.repos.length} {h.repos.length === 1 ? 'repository' : 'repositories'}</span></span><Btn type="button" onClick={() => setDrop(true)}>Disconnect</Btn></li></ul>}</Loaded></section>{hub.error && form}
-    {drop && <Sure title="Disconnect GitHub?" text="Cloud sessions can no longer open pull requests." yes="Disconnect" onClose={() => setDrop(false)} onYes={async () => { await patch('settings', { githubToken: '' }); await loadMe(); }} />}</>;
+    {drop && <Sure title="Disconnect GitHub?" text="Sessions on the server can no longer open pull requests." yes="Disconnect" onClose={() => setDrop(false)} onYes={async () => { await patch('settings', { githubToken: '' }); await loadMe(); }} />}</>;
 }
 function Skills() {
   const mine = useLoad('skills'); const cat = useLoad('catalog'); const [edit, setEdit] = useState(null);

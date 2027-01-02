@@ -638,6 +638,20 @@ test('Claude and Codex answer over ACP, on the server and on another computer, a
   await api('PATCH', 'settings', { partner: 'codex@nowhere' }, 400); await api('PATCH', 'settings', { partner: 'rm' }, 400); await use({ partner: '' }); await api('PATCH', 'settings', { partnerModel: 'big' }, 400);
   await api('DELETE', `threads/${c.id}`);
 });
+test('a code session keeps the provider you chose for it', async () => {
+  const said = (m) => m.error || m.steps.map((s) => s.text).join(' '); const use = (b) => api('PATCH', 'settings', b); await use({ partner: '' });
+  const mac = (await api('GET', 'code/computers')).find((c) => c.id === 'mac-1'); assert.deepEqual(mac.partners, ['claude', 'codex', 'opencode']);
+  // OpenCode on another computer asks before it changes something
+  rmSync(join(project, 'b.txt'), { force: true }); const c = await code({ agentId: '', trust: 'ask', provider: 'opencode' }); assert.deepEqual([c.engine, c.provider], ['opencode', 'opencode']); await say(c, 'who'); assert.equal(said(await answer(c.id)), 'opencode 1 build [who]');
+  await say(c, 'EDIT'); const q = await question(c.id); await api('POST', `approvals/${q.id}`, { answer: 'no' }); assert.match(said(await answer(c.id)), /Picked no/); assert.ok(!existsSync(join(project, 'b.txt')));
+  // Another choice in Settings is for chats and new sessions, not for this one
+  await use({ partner: 'claude' }); await say(c, 'still'); assert.match(said(await answer(c.id)), /^opencode 3 build \[still\]/); assert.equal((await code({ agentId: '' })).provider, 'claude');
+  // A session on the server, with one of its programs or with a model of Qowdi itself while Settings say Claude
+  const s = await api('POST', 'threads', { kind: 'code', cloud: true, provider: 'codex' }); assert.deepEqual([s.place, s.provider], ['cloud', 'codex']);
+  const own = await code({ agentId: '', provider: 'openrouter' }); assert.deepEqual([own.engine, own.provider], ['', 'openrouter']); await say(own, 'REPLY<<mine>>'); assert.equal(said(await answer(own.id)), 'mine');
+  await api('POST', 'threads', { kind: 'code', cloud: true, provider: 'rm' }, 400); await api('POST', 'threads', { kind: 'code', cloud: true, provider: 'local' }, 400); assert.equal((await api('POST', 'threads', { provider: 'codex' })).provider, 'claude');
+  await use({ partner: '' }); for (const t of [c, s, own]) await api('DELETE', `threads/${t.id}`);
+});
 test('passwords can change, and guessing is limited', async () => {
   const t = await (await fetch(`${B}/api/sign-in`, { method: 'POST', headers: { 'X-Qowdi': '1' }, body: JSON.stringify({ email: 'sam@example.com', password: 'correct horse', app: true }) })).json(); assert.ok(t.token);
   await api('POST', 'password', { current: 'correct horse', next: 'better battery' }); assert.equal((await fetch(`${B}/api/me`, { headers: { Authorization: `Bearer ${t.token}` } })).status, 401);

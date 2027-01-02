@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { handheld, Scan } from './Apps.jsx';
 import { attempt, del, get, go, last, patch, post, saveFile, useLoad } from './lib.js';
+import { Logo, nameOf } from './providers.jsx';
 import { Btn, Do, Field, Form, Icon, Loaded, More, Sheet, Sure } from './ui.jsx';
 
 const FROM = { terminal: 'Terminal', mac: 'Mac app', iphone: 'iPhone app', phone: 'Phone', web: 'Web', api: 'API', automation: 'Automation' };
 export const folderOf = (t) => t.place === 'cloud' ? t.repo || 'New project' : t.cwd?.split('/').at(-1);
-// Where a session runs, and for a cloud session where it was started. A session on a computer needs that computer.
-export const Where = ({ t, long }) => { const away = t.place === 'device' && !t.online; const words = t.place === 'cloud' ? [long && 'Cloud', folderOf(t), long && t.repo && t.branch, `from ${[FROM[t.origin] || 'Web', t.device].filter(Boolean).join(' on ')}`] : t.place === 'device' ? [long && t.device, folderOf(t), !long && t.device, away && 'Offline'] : [t.host, folderOf(t)];
-  return <span className="where"><Icon name={t.place === 'cloud' ? 'cloud' : t.origin === 'terminal' ? 'terminal' : 'laptop'} size={13} /><span className="cut">{words.filter(Boolean).join(' · ')}</span></span>; };
+// Who works in a session and where, and for one on the server where it was started. A session on a computer needs that computer.
+export const Where = ({ t, long }) => { const away = t.place === 'device' && !t.online; const words = t.place === 'cloud' ? [long && 'Server', folderOf(t), long && t.repo && t.branch, `from ${[FROM[t.origin] || 'Web', t.device].filter(Boolean).join(' on ')}`] : t.place === 'device' ? [long && t.device, folderOf(t), !long && t.device, away && 'Offline'] : [t.host, folderOf(t)];
+  return <span className="where">{t.provider ? <Logo of={t.provider} size={13} /> : <Icon name="laptop" size={13} />}{!long && t.provider && <span className="sr">{nameOf(t.provider)}</span>}<span className="cut">{[long && nameOf(t.provider), ...words].filter(Boolean).join(' · ')}</span></span>; };
 
 // The whole conversation as a Markdown file
 export async function exportChat(t, name) {

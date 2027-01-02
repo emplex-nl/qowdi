@@ -46,6 +46,6 @@ export function Automations({ id }) {
   if (id) return <One key={id} id={id} />;
   return <Page title="Automations" actions={<Btn type="button" main onClick={() => setAdd({})}>New</Btn>}><Loaded of={l}>{(d) => <>
     {d.length ? <ul className="list flat">{d.map((a) => <li key={a.id}><a className="item" href={`/code/automations/${a.id}`}><span className="tx"><span className="t">{a.title}</span><span className="d">{a.when} · {a.repo}</span><span className="d">{how(a)}</span></span>{a.busy && <span className="live" role="img" aria-label="Working" />}</a></li>)}</ul>
-      : <><Nothing>Coding tasks that start by themselves, in a sandbox in the cloud</Nothing><section><h2>To start with</h2><ul className="list flat">{IDEAS.map((i) => <li key={i.title}><button type="button" className="item" onClick={() => setAdd(i)}><Icon name="plus" /><span className="tx"><span className="t">{i.title}</span><span className="d">{i.text}</span></span></button></li>)}</ul></section></>}</>}</Loaded>
+      : <><Nothing>Coding tasks that start by themselves, in a sandbox on your server</Nothing><section><h2>To start with</h2><ul className="list flat">{IDEAS.map((i) => <li key={i.title}><button type="button" className="item" onClick={() => setAdd(i)}><Icon name="plus" /><span className="tx"><span className="t">{i.title}</span><span className="d">{i.text}</span></span></button></li>)}</ul></section></>}</>}</Loaded>
     {add && <Edit idea={add} onClose={() => setAdd(null)} />}</Page>;
 }

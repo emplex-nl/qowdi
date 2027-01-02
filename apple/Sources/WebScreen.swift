@@ -29,7 +29,11 @@ import WebKit
         #endif
         web = WKWebView(frame: .zero, configuration: c)
         super.init()
-        web.navigationDelegate = self; web.uiDelegate = self; web.allowsBackForwardNavigationGestures = true
+        web.navigationDelegate = self; web.uiDelegate = self
+        #if os(macOS)
+        web.allowsBackForwardNavigationGestures = true
+        #endif
+        // On a phone a swipe from the left opens the menu of the page.
         #if os(iOS)
         web.scrollView.contentInsetAdjustmentBehavior = .never; web.scrollView.bounces = false; web.isOpaque = false; web.backgroundColor = .black
         // Behind the page, next to the moving keyboard, you see the colour of the page itself.

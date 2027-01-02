@@ -10,8 +10,8 @@ import { browserInstalled } from './browser.js';
 import { config, dir } from './config.js';
 import { fileOf } from './files.js';
 import { folder, ready } from './cloud.js';
-import { answers, askPartner, forget } from './coders.js';
-import { chat, modelName } from './provider.js';
+import { answers, askPartner, forget, runsOn } from './coders.js';
+import { chat, engineNow, modelName, withEngine } from './provider.js';
 import { mailTold } from './mail.js';
 import { notify } from './push.js';
 import { fenced } from './shell.js';
@@ -60,7 +60,7 @@ export function systemPrompt(agent, thread, depth = 0) {
     team.length && `Teammates you can ask:\n${team.map((t) => `- ${t.name}${t.role ? `: ${t.role}` : ''}`).join('\n')}`,
     thread.kind !== 'code' && !depth && !open && listed(agent),
     !depth && thread.kind !== 'code' && `Coming days: ${Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${d.toLocaleDateString('sv-SE')}`; }).join(', ')}.`,
-    `The AI model you run on is ${modelName('chat')}${config.engine === 'local' ? ', on this computer' : ', through OpenRouter'}. Only mention it when someone asks.`,
+    `The AI model you run on is ${modelName('chat')}${engineNow() === 'local' ? ', on this computer' : ', through OpenRouter'}. Only mention it when someone asks.`,
     `Today is ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}. Time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}.`,
   ].filter(Boolean).join('\n\n');
 }
@@ -81,7 +81,7 @@ async function userContent(row, withImages, agent) {
   return parts.length ? [...parts, { type: 'text', text }] : text;
 }
 async function history(rows, agent) {
-  const out = []; const canSee = config.engine === 'openrouter' || !!config.local.chat?.mmproj;
+  const out = []; const canSee = engineNow() === 'openrouter' || !!config.local.chat?.mmproj;
   let pictures = 0; const show = new Set();
   for (const r of [...rows].reverse()) if (r.role === 'user' && parse(r.data).files?.some((f) => f.mime.startsWith('image/')) && pictures++ < 2) show.add(r.id);
   const fresh = new Set(rows.filter((r) => r.role === 'assistant').slice(-2).map((r) => r.id));
@@ -101,7 +101,7 @@ async function history(rows, agent) {
   return out;
 }
 const size = (messages) => messages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : m.content.reduce((k, p) => k + (p.text?.length || 3000), 0)) + JSON.stringify(m.tool_calls || '').length, 0);
-const room = () => (config.engine === 'local' ? (config.local.chat?.context || 32768) - 9000 : 90_000) * 3;
+const room = () => (engineNow() === 'local' ? (config.local.chat?.context || 32768) - 9000 : 90_000) * 3;
 
 async function compact(thread, agent, rows, signal) {
   const keep = rows.slice(-4); const old = rows.slice(0, -4);
@@ -187,9 +187,9 @@ const ENOUGH = 6; // Searches and pages per answer before the agent is told to r
 // What the model reads before the newest message. The same every time, because the model keeps the part it already knows.
 const intro = async (agent, thread, depth, research) => systemPrompt(agent, thread, depth) + await aboutProject(thread) + (research ? RESEARCH : '') + (thread.summary ? `\n\nNotes from earlier in this chat:\n${thread.summary}` : '');
 export async function prime(threadId) {
-  if (config.engine !== 'local' || live.has(threadId)) return; const thread = get('SELECT * FROM threads WHERE id=?', threadId); const agent = thread && !answers(thread) && get('SELECT * FROM agents WHERE id=?', thread.agent_id); if (!agent) return;
+  if (live.has(threadId)) return; const thread = get('SELECT * FROM threads WHERE id=?', threadId); const agent = thread && runsOn(thread) === 'local' && !answers(thread) && get('SELECT * FROM agents WHERE id=?', thread.agent_id); if (!agent) return;
   const rows = all('SELECT * FROM messages WHERE thread_id=? AND id>? ORDER BY id', threadId, thread.summary_upto);
-  await chat({ messages: [{ role: 'system', content: await intro(agent, thread, 0, false) }, ...await history(rows, agent), { role: 'user', content: 'Hi' }], tools: asOpenAI(toolsFor({ agent, thread, depth: 0 })), maxTokens: 1, meta: { userId: agent.user_id } }).catch((e) => console.error('Priming failed:', e.message));
+  await withEngine('local', async () => chat({ messages: [{ role: 'system', content: await intro(agent, thread, 0, false) }, ...await history(rows, agent), { role: 'user', content: 'Hi' }], tools: asOpenAI(toolsFor({ agent, thread, depth: 0 })), maxTokens: 1, meta: { userId: agent.user_id } })).catch((e) => console.error('Priming failed:', e.message));
 }
 
 async function loop({ agent, thread, rows, signal, depth = 0, readOnly = false, think = false, research = false, model, message, home, meta }) {
@@ -237,7 +237,7 @@ async function loop({ agent, thread, rows, signal, depth = 0, readOnly = false, 
   return message.data.steps.at(-1).text;
 }
 
-// Claude or Codex answers here, with its own tools. What it wants to do is asked in the same way.
+// Claude, Codex or OpenCode answers here, with its own tools. What it wants to do is asked in the same way.
 async function partnerTurn({ thread, agent, rows, signal, message }) {
   const from = rows.findLastIndex((r) => r.role === 'assistant') + 1; const content = [];
   for (const r of rows.slice(from)) { const c = await userContent(r, true, agent); content.push(...typeof c === 'string' ? [{ type: 'text', text: c }] : c); }
@@ -250,7 +250,7 @@ async function partnerTurn({ thread, agent, rows, signal, message }) {
 export async function turn(threadId, { readOnly = false, keyId } = {}) {
   if (live.has(threadId)) return null;
   const thread = get('SELECT * FROM threads WHERE id=?', threadId); const agent = get('SELECT * FROM agents WHERE id=?', thread.agent_id);
-  const controller = new AbortController(); const userId = agent.user_id;
+  const controller = new AbortController(); const userId = agent.user_id; const own = runsOn(thread);
   const row = { thread_id: threadId, role: 'assistant', content: '', data: '{}', created: now() };
   const slot = { controller, message: null }; live.set(threadId, slot);
   const message = slot.message = { id: 0, data: { steps: [] }, save(persist) { if (persist) update('messages', this.id, { data: JSON.stringify(this.data) }); emit(userId, 'message', { threadId, message: view({ ...row, id: this.id, data: this.data }, true) }); }, delta(step, kind, text) { emit(userId, 'delta', { threadId, messageId: this.id, step, kind, text }); } };
@@ -264,13 +264,13 @@ export async function turn(threadId, { readOnly = false, keyId } = {}) {
     if (thread.place === 'cloud') await Promise.race([ready(thread), new Promise((_, no) => controller.signal.addEventListener('abort', () => no(new Error('Stopped.')), { once: true }))]);
     const engine = answers(thread); if (engine !== thread.engine) { forget(threadId); update('threads', threadId, { engine }); thread.engine = engine; }
     if (engine) text = await partnerTurn({ thread, agent, rows, signal: controller.signal, message });
-    else {
+    else await withEngine(own, async () => {
       if (size(await history(rows, agent)) > room() * 0.6) { await compact(thread, agent, rows, controller.signal); rows = rows.filter((r) => r.id > thread.summary_upto); }
       text = await loop({ agent, thread, rows, signal: controller.signal, readOnly, think, research, message, meta: { userId, keyId } });
-    }
+    });
   } catch (e) {
     if (controller.signal.aborted) message.data.stopped = true;
-    else { error = String(e.message || e).slice(0, 500); message.data.error = error; console.error(`Turn failed (${thread.kind}, ${thread.engine || config.engine}):`, error); }
+    else { error = String(e.message || e).slice(0, 500); message.data.error = error; console.error(`Turn failed (${thread.kind}, ${thread.engine || own}):`, error); }
   }
   for (const s of message.data.steps) for (const c of s.calls) if (['running', 'waiting'].includes(c.status)) { c.status = 'stopped'; c.result ??= 'Stopped.'; }
   const content = message.data.steps.map((s) => s.text).filter(Boolean).join('\n\n');
@@ -278,7 +278,7 @@ export async function turn(threadId, { readOnly = false, keyId } = {}) {
   live.delete(threadId);
   emit(userId, 'message', { threadId, message: view({ ...row, id: message.id, content, data: message.data }) });
   emit(userId, 'changed', { what: 'threads' });
-  if (!thread.title && !error) title(thread, agent, !!thread.engine || !!parse(get("SELECT data FROM messages WHERE thread_id=? AND role='user' ORDER BY id DESC LIMIT 1", threadId)?.data).voice).catch(() => {});
+  if (!thread.title && !error) withEngine(own, () => title(thread, agent, !!thread.engine || !!parse(get("SELECT data FROM messages WHERE thread_id=? AND role='user' ORDER BY id DESC LIMIT 1", threadId)?.data).voice)).catch(() => {});
   // Anything the user said meanwhile gets its own answer.
   if (get('SELECT role FROM messages WHERE thread_id=? ORDER BY id DESC LIMIT 1', threadId)?.role === 'user') turn(threadId); else for (const told of held.splice(0).filter((h) => h.threadId === threadId || !held.push(h))) tell(told);
   return { text: text || content, calls: message.data.steps.flatMap((s) => s.calls), error, stopped: !!message.data.stopped };
@@ -305,9 +305,9 @@ export const stopAllTurns = () => { for (const l of live.values()) l.controller.
 export function view(row, running = false) { const data = typeof row.data === 'string' ? parse(row.data) : row.data; return { id: row.id, role: row.role, content: row.content, created: row.created, ...data, running }; }
 export const messagesOf = (threadId) => all('SELECT * FROM messages WHERE thread_id=? ORDER BY id', threadId).map((r) => { const l = live.get(threadId)?.message; return l?.id === r.id ? view({ ...r, data: l.data }, true) : view(r); });
 
-export function newThread(agent, { kind = 'chat', title: t = '', cwd = '', trust = '', origin = '', device = '', project = '', cloud, on } = {}) {
+export function newThread(agent, { kind = 'chat', title: t = '', cwd = '', trust = '', origin = '', device = '', project = '', provider = '', cloud, on } = {}) {
   const key = id(); if (cloud) cwd = folder(key);
-  const row = { id: key, user_id: agent.user_id, agent_id: agent.id, kind, title: t, cwd, trust, origin, device, project, ...on, ...(cloud && { place: 'cloud', repo: cloud.repo, base: cloud.base, branch: `qowdi/${key.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase()}` }), created: now(), updated: now() };
+  const row = { id: key, user_id: agent.user_id, agent_id: agent.id, kind, title: t, cwd, trust, origin, device, project, provider, ...on, ...(cloud && { place: 'cloud', repo: cloud.repo, base: cloud.base, branch: `qowdi/${key.replace(/[^a-z0-9]/gi, '').slice(0, 8).toLowerCase()}` }), created: now(), updated: now() };
   insert('threads', row); emit(agent.user_id, 'changed', { what: 'threads' }); return row;
 }
 export function say(threadId, content, data = {}) {

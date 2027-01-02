@@ -20,6 +20,7 @@ const helpText = `Qowdi, your own AI on your own computer
   qowdi "a question"         start with this message
   qowdi chat [question]      chat (--agent Robin for one of your agents)
   qowdi code [task]          the coding agent in this folder (--trust ask|edits|full)
+                             --with claude|codex|opencode|openrouter|local chooses who
   qowdi code --cloud [owner/repo] [task]
                              in a sandbox on your server, ends in a pull request (--base main)
   qowdi -c                   go on with the last conversation
@@ -32,7 +33,7 @@ const helpText = `Qowdi, your own AI on your own computer
   qowdi remote [folder]      let your other devices code in this folder, without a chat here
   qowdi open [id]            start the app of a session and open it
   qowdi pr [id]              open or update the pull request of a session
-  qowdi engine [server|openrouter|claude|codex] [model]
+  qowdi engine [server|openrouter|claude|codex|opencode] [model]
                              who answers, here and in the app, and with which model
   qowdi login [address]      sign in to a server
   qowdi logout
@@ -179,6 +180,7 @@ type options struct {
 	print, last, resume, cloud       bool
 	think, yes, version, help        bool
 	id, agent, trust, repo, base, on string
+	with                             string
 }
 
 var repoName = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
@@ -196,7 +198,7 @@ func parse(args []string) (options, error) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		var err error
-		if k, v, ok := strings.Cut(a, "="); ok && slices.Contains([]string{"--agent", "--trust", "--base", "--cloud", "--resume"}, k) {
+		if k, v, ok := strings.Cut(a, "="); ok && slices.Contains([]string{"--agent", "--trust", "--with", "--base", "--cloud", "--resume"}, k) {
 			args = slices.Replace(slices.Clone(args), i, i+1, k, v)
 			a = k
 		}
@@ -230,6 +232,15 @@ func parse(args []string) (options, error) {
 			o.help = true
 		case "--agent":
 			o.agent, err = next(&i, a)
+		case "--with":
+			if o.with, err = next(&i, a); err == nil {
+				if o.with == "server" {
+					o.with = "local"
+				}
+				if providerName(o.with) == "" {
+					err = errors.New("Use --with claude, codex, opencode, openrouter or local.")
+				}
+			}
 		case "--base":
 			o.base, err = next(&i, a)
 		case "--trust":
@@ -267,7 +278,7 @@ func begin(c *Client, me J, kind string, o options) (*Talk, error) {
 	if err != nil {
 		return nil, err
 	}
-	if o.cloud {
+	if o.cloud || o.with != "" {
 		kind = "code"
 	}
 	if kind == "" {
@@ -276,7 +287,7 @@ func begin(c *Client, me J, kind string, o options) (*Talk, error) {
 			kind = "code"
 		}
 	}
-	t := &Talk{c: c, kind: kind, agent: a, trust: o.trust, cloud: o.cloud, repo: o.repo, base: o.base}
+	t := &Talk{c: c, kind: kind, agent: a, trust: o.trust, cloud: o.cloud, repo: o.repo, base: o.base, with: o.with}
 	if t.trust == "" {
 		t.trust = "ask"
 	}
@@ -377,9 +388,9 @@ func engine(args []string) error {
 		return nil
 	}
 	k := args[0]
-	b := map[string]J{"server": {"engine": "local", "partner": ""}, "openrouter": {"engine": "openrouter", "partner": ""}, "claude": {"partner": "claude"}, "codex": {"partner": "codex"}}[strings.Replace(k, "local", "server", 1)]
+	b := map[string]J{"server": {"engine": "local", "partner": ""}, "openrouter": {"engine": "openrouter", "partner": ""}, "claude": {"partner": "claude"}, "codex": {"partner": "codex"}, "opencode": {"partner": "opencode"}}[strings.Replace(k, "local", "server", 1)]
 	if b == nil || len(args) > 2 {
-		return errors.New("Use: qowdi engine server, openrouter, claude or codex")
+		return errors.New("Use: qowdi engine server, openrouter, claude, codex or opencode")
 	}
 	if len(args) == 2 {
 		switch b.S("engine") {
@@ -500,7 +511,7 @@ func run(args []string) error {
 				}
 			}
 			if id == "" {
-				return errors.New("There is no cloud session with a repository yet.")
+				return errors.New("There is no session on the server with a repository yet.")
 			}
 		}
 		r, err := c.post("code/"+id+"/pr", nil)

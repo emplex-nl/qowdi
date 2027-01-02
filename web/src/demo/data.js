@@ -11,6 +11,7 @@ export const agents = [agent('Robin'), agent('Vera', { voice: 'Nora' }), agent('
 export const plain = { id: 'plain', name: 'Qowdi', role: '', instructions: '', look: { shape: 'logo', color: 'ink', about: '', portrait: '' }, voice: 'Mila', trust: 'ask', proactive: false, plain: true };
 
 export const status = {
+  partner: '', partners: [{ kind: 'claude', on: '' }, { kind: 'codex', on: '' }],
   engine: 'local', memory: 'full', shrinks: true, hasKey: false, github: true, host: 'Studio', browser: true, mac: true, voices: ['Mila', 'Nora', 'Ella'], freeGB: 412, memoryGB: 32,
   state: { drawing: false, ready: { chat: true, speech: true, transcribe: true, embedding: true, image: true }, installed: { chat: true, image: true, speech: true, transcribe: true, embedding: true } },
   models: { local: { chat: { name: 'Gemma 4 12B' }, image: { name: 'FLUX.2 klein' }, speech: { name: 'OmniVoice' }, transcribe: { name: 'Parakeet' }, embedding: { name: 'EmbeddingGemma' } }, openrouter: { chat: '', image: '', speech: '', voice: '', transcribe: '' } },
@@ -28,7 +29,7 @@ const it = (created, ...steps) => message('assistant', { created, steps, content
 const read = (title, url) => act('web_read', `Read ${title}`, { args: { url } });
 const base = { agentId: '', kind: 'chat', cwd: '', folder: '', trust: 'ask', origin: 'web', device: '', deviceId: '', online: true, place: 'local', host: 'Studio', repo: '', base: '', branch: '', pr: '', project: '', pinned: false, busy: false, app: false };
 const thread = (x, messages, approvals = []) => ({ thread: { ...base, created: messages[0]?.created || now, updated: messages.at(-1)?.created || now, ...x }, messages, approvals });
-const code = (x, messages) => thread({ kind: 'code', place: 'cloud', repo: 'sam-demo/pourover', base: 'main', ...x }, messages);
+const code = (x, messages) => thread({ kind: 'code', provider: 'local', place: 'cloud', repo: 'sam-demo/pourover', base: 'main', ...x }, messages);
 
 export const threads = [
   thread({ id: 'bike-to-work', title: 'A bike for a flat city', pinned: true }, [
@@ -118,13 +119,13 @@ What is left keeps for three days in the fridge.` }),
       act('run_command', 'Ran the tests', { args: { command: 'node --test' }, result: 'Exit code 0\n✔ two cups use half a litre of water (0.6ms)\n✔ the first pour starts after the bloom (0.1ms)\nℹ tests 2\nℹ pass 2\nℹ fail 0' }),
       act('start_app', 'Started the app')] }, { text: 'You can now pick one to four cups at the top. The grams change with it, and your choice is still there tomorrow. The tests pass, and I checked it at phone width.' }),
   ]),
-  code({ id: 'dark-mode', title: 'Follow the dark mode of the phone', origin: 'web', branch: 'qowdi/dark-mode', pr: 'https://github.com/' }, [
+  code({ id: 'dark-mode', provider: 'claude', title: 'Follow the dark mode of the phone', origin: 'web', branch: 'qowdi/dark-mode', pr: 'https://github.com/' }, [
     me('Make it follow dark mode', ago(1, 2)), it(ago(1, 2, -3), { calls: [act('edit_file', 'Changed style.css', { args: { path: 'style.css' } })], text: 'Done, with colours that stay readable in both. The pull request is open.' })]),
   code({ id: 'auto-run-1', title: '#14 Add a sound when the bloom is over', origin: 'automation', automation: 'auto-review', branch: 'qowdi/auto' }, [
     me('Review this pull request. Look for bugs, missing tests and things that are hard to read. Name the file and line, and keep it short.\n\nPull request #14 into main, from mira: Add a sound when the bloom is over', ago(0, 5)), it(ago(0, 5, -2), { calls: [act('read_file', 'Read app.js', { args: { path: 'app.js' } }), act('run_command', 'Ran the tests', { args: { command: 'node --test' }, result: 'Exit code 0\n✔ tests 2' })], text: 'One thing to change: the sound also plays when the timer is paused (`app.js`, line 41). The rest looks good.' })]),
-  code({ id: 'invoices', title: 'Why invoices round wrong', place: 'device', origin: 'mac', device: 'MacBook Air', deviceId: 'macbook', repo: '', cwd: '/Users/sam/Code/invoices', folder: '~/Code/invoices' }, [
+  code({ id: 'invoices', provider: 'opencode', title: 'Why invoices round wrong', place: 'device', origin: 'mac', device: 'MacBook Air', deviceId: 'macbook', repo: '', cwd: '/Users/sam/Code/invoices', folder: '~/Code/invoices' }, [
     me('Totals are sometimes a cent off', ago(0, 7)), it(ago(0, 7, -4), { calls: [act('search_files', 'Searched for toFixed'), act('run_command', 'Ran the tests', { args: { command: 'npm test' }, result: 'Exit code 0\nall 48 tests passed' })], text: 'Each line was rounded before adding up. It now counts in cents and rounds once, at the end. I added a test with the invoice that was wrong.' })]),
-  code({ id: 'backup', title: 'Nightly backup script', place: 'local', origin: 'terminal', repo: '', cwd: '/Users/sam/Code/backup', folder: '~/Code/backup' }, [
+  code({ id: 'backup', provider: 'codex', title: 'Nightly backup script', place: 'local', origin: 'terminal', repo: '', cwd: '/Users/sam/Code/backup', folder: '~/Code/backup' }, [
     me('Write a script that backs up my photos every night', ago(3, 1)), it(ago(3, 1, -5), { calls: [act('write_file', 'Made backup.sh')], text: 'It copies only what is new, and keeps the last 14 nights.' })]),
 ];
 export const nextId = () => ++id;

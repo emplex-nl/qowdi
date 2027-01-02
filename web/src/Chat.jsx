@@ -11,6 +11,7 @@ import { dial } from './Call.jsx';
 import { Workspace } from './Workspace.jsx';
 import { isHere, resume, useDevice } from './device.js';
 import { makeEar, openMic } from './voice.js';
+import { isPartner, usual } from './providers.jsx';
 
 export const TRUST = [['ask', 'Ask first', 'Asks before it changes anything'], ['edits', 'Edit freely', 'Edits files and uses websites, asks before commands'], ['full', 'Full access', 'Never asks']];
 
@@ -127,12 +128,12 @@ const Past = memo(({ chat: { thread, messages, approvals }, agent, acts }) => <A
 
 const IDEAS = [['Today’s news', 'What is worth knowing in the news today? Give me five lines with links.'], ['Draw something', 'Draw a picture of a lighthouse in a storm, wide.'], ['Build a page', 'Make a small web page: a calm breathing timer with a slowly growing circle. One HTML file.'], ['Plan my mornings', 'Every weekday at 8:00, tell me the weather and one thing to look forward to.']];
 
-export function Chat({ id, agentId, code, start, ideas, under }) {
+export function Chat({ id, agentId, code, start, ideas, under, provider }) {
   const me = useStore((s) => s.me); const t = useThread(id); const online = useStore((s) => s.online); const thread = t.thread; const off = thread?.place === 'device' && !thread.online;
   const agent = id && !thread ? null : agentOf(me, thread ? thread.agentId : agentId) || (id ? null : me.plain); const plain = !!agent?.plain;
   const [shown, setPanel] = useState(''); const panel = plain && shown === 'browser' ? '' : shown; const [made, setMade] = useState(null); const [trust, setTrust] = useState(false); const [pending, setPending] = useState(null);
   const { ref, away, open, follow, box, leave } = useFollow(); const flow = !!agent && !plain && !code && (!thread || (thread.kind === 'chat' && !thread.project)); const before = useEarlier(flow ? agent.id : '', id, box); const born = useRef(null); const own = useRef(null);
-  const partner = plain && !!me.status.partner; // Claude or Codex answers, as chosen in Settings
+  const by = code ? thread?.provider || provider : usual(me.status); const partner = plain && isPartner(by); // Claude, Codex or OpenCode answers, as chosen for the session or in Settings
   // A new chat gets its address while you are already in it. That is the same place, so nothing moves.
   useLayoutEffect(() => { if (id && id === own.current) return; own.current = null; born.current = null; setPending(null); setMade(null); setPanel(code && id && wide('(min-width: 1200px)') ? 'changes' : ''); open(); }, [id, agentId, code]);
   // An app that starts shows itself, where there is room for it
@@ -155,7 +156,7 @@ export function Chat({ id, agentId, code, start, ideas, under }) {
   if (!agent) return <><header className="top"><Burger /></header><main className="page" aria-busy="true" /></>;
   const newest = last?.steps?.at(-1); const quiet = running && !newest?.text && !newest?.calls?.some((c) => c.status === 'running'); const mode = thread?.trust || agent.trust; const draft = `draft-${id || (code ? 'new-code' : `new-${agent.id}`)}`;
   const empty = !messages.length && !t.loading && before.ready && !before.list.length; const shut = () => setPanel('');
-  const doing = me.status.state.drawing ? 'Making a picture…' : !partner && me.status.engine === 'local' && !me.status.state.ready.chat ? 'Waking up the model…' : 'Thinking…'; const waits = busy && quiet !== false && !t.approvals.length;
+  const doing = me.status.state.drawing ? 'Making a picture…' : (plain ? by : me.status.engine) === 'local' && !me.status.state.ready.chat ? 'Waking up the model…' : 'Thinking…'; const waits = busy && quiet !== false && !t.approvals.length;
   const menu = () => code || plain ? [] : [!wide() && ['screen', 'Browser', () => setPanel('browser')], ['settings', `Edit ${agent.name}`, () => go(`/agent/${agent.id}`)], ['eye', `What ${agent.name} is watching`, () => go(`/watching/agent/${agent.id}`)], '-'];
   return <Acts value={acts}><header className={`top ${empty && !id ? 'begin' : ''}`}><Burger />{empty && !id && <Modes className="attop" />}<div className="who grow">{!code && !plain && <a href={`/agent/${agent.id}`} aria-label={`Edit ${agent.name}`}><Face look={agent.look} size={30} state={busy ? 'working' : 'idle'} /></a>}<div className="grow"><h1 className="cut">{code ? thread?.title || (id ? 'New session' : 'Code') : plain ? thread?.title || 'New chat' : agent.name}</h1>{code ? thread && <p className="muted small"><Where t={thread} long /></p> : !plain && !empty && agent.role && <p className="muted small cut">{agent.role}</p>}</div></div>
     {code ? thread && <>{[['files', 'folder', 'Files'], ['app', 'screen', 'Browser'], ['changes', 'git', 'Git'], ['terminal', 'terminal', 'Terminal']].map(([k, icon, label]) => <span key={k} className={k === 'terminal' ? 'desk' : 'same'}><IconButton icon={icon} label={label} on={panel === k} onClick={() => setPanel(panel === k ? '' : k)} /></span>)}<ThreadMenu t={thread} name={agent.name} /></>

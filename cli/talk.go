@@ -19,6 +19,7 @@ type Talk struct {
 	cloud  bool
 	repo   string
 	base   string
+	with   string // who does the work, when it is not what Settings say
 }
 
 var origins = map[string]string{"terminal": "Terminal", "mac": "Mac app", "web": "Web", "iphone": "iPhone", "phone": "Phone", "api": "API"}
@@ -32,9 +33,9 @@ func where(t J) string {
 			s += " · offline"
 		}
 	case "cloud":
-		s = "Cloud · " + t.S("host") + " · New project"
+		s = "Server · " + t.S("host") + " · New project"
 		if t.S("repo") != "" {
-			s = "Cloud · " + t.S("host") + " · " + t.S("repo") + " · " + t.S("branch")
+			s = "Server · " + t.S("host") + " · " + t.S("repo") + " · " + t.S("branch")
 		}
 	default:
 		s = t.S("host") + " · " + t.S("folder")
@@ -150,6 +151,9 @@ func (t *Talk) start() (J, error) {
 	} else if t.link != nil {
 		b["deviceId"], b["cwd"], b["trust"] = t.link.id, t.link.folder, t.trust
 	}
+	if t.with != "" && t.kind == "code" {
+		b["provider"] = t.with
+	}
 	return t.c.post("threads", b)
 }
 func (t *Talk) place() string {
@@ -160,9 +164,9 @@ func (t *Talk) place() string {
 		}
 		return where(t.thread)
 	case t.cloud && t.repo != "":
-		return "Cloud · " + t.repo
+		return "Server · " + t.repo
 	case t.cloud:
-		return "Cloud · New project"
+		return "Server · New project"
 	case t.link != nil:
 		return tilde(t.link.folder)
 	}

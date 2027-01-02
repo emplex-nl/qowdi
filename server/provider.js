@@ -1,4 +1,5 @@
 // One door to the models. Everything above this file is the same for local models and OpenRouter.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { config, saveConfig, secret } from './config.js';
 import { insert, now } from './db.js';
 import { NO_MEMORY, localFetch, localImage } from './engine.js';
@@ -20,18 +21,23 @@ export async function errorText(res) {
   return String(message).slice(0, 400) || `The model answered with ${res.status}`;
 }
 
+// A coding session can have a model of its own choice. Everything inside `withEngine` talks to that one; pictures, speech and the rest follow Settings.
+const chosen = new AsyncLocalStorage();
+export const engineNow = () => chosen.getStore() || config.engine;
+export const withEngine = (engine, work) => chosen.run(engine, work);
+
 const EMBED = 'baai/bge-m3'; // for OpenRouter
 export const modelName = (kind, asked) => {
-  if (config.engine === 'local') return config.local[kind]?.name || 'local';
+  if ((kind === 'chat' ? engineNow() : config.engine) === 'local') return config.local[kind]?.name || 'local';
   return asked && asked.includes('/') ? asked : config.openrouter[kind] || EMBED;
 };
 export function log(meta, row) {
-  insert('usage', { user_id: meta.userId, key_id: meta.keyId || null, engine: config.engine, created: now(), status: 200, ...row });
+  insert('usage', { user_id: meta.userId, key_id: meta.keyId || null, engine: row.kind === 'chat' ? engineNow() : config.engine, created: now(), status: 200, ...row });
 }
 
 // The raw OpenAI-style call, used by agents and by /v1.
 export async function rawChat(path, body, signal) {
-  const local = config.engine === 'local';
+  const local = engineNow() === 'local';
   const payload = { ...body, model: modelName('chat', body.model) };
   if (local) {
     const m = config.local.chat;
@@ -65,7 +71,7 @@ export async function* sse(stream) {
 const ALOUD = /^The user(?:'s\b| (?:is|was|has|had|wants|wanted|asks|asked|said|says|just|would|greeted|wrote|seems|might|may|did|does|sent|mentioned|needs|speaks|and|now)\b)/; const mayBe = (t) => 'The user'.startsWith(t.slice(0, 8)) && t.length < 24;
 // Stream one model step. onText and onThought get pieces; the result holds the full text and tool calls.
 export async function chat({ messages, tools, mustUse = false, think = false, maxTokens = 4096, model, signal, meta, onText, onThought }) {
-  const began = now(); const local = config.engine === 'local';
+  const began = now(); const local = engineNow() === 'local';
   const body = { model, messages, think, max_tokens: maxTokens, stream: true, stream_options: { include_usage: true } };
   if (tools?.length) { body.tools = tools; body.tool_choice = mustUse ? 'required' : 'auto'; }
   const { res, release, model: used } = await rawChat('/chat/completions', body, signal);

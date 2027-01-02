@@ -190,7 +190,7 @@ func (u *ui) models() ([]item, string, error) {
 	who := s.S("partner")
 	own := who == ""
 	m := s.O("models")
-	about := "Private and free"
+	about := "On your server, private and free"
 	if m.O("local").O("chat") == nil {
 		about = "No model installed. Run qowdi setup first."
 	}
@@ -199,7 +199,7 @@ func (u *ui) models() ([]item, string, error) {
 		router = u.keyForm("openrouter")
 	}
 	out := []item{{title: "Run models on", head: true},
-		{title: "Server", about: about, value: tick(own && local), do: u.send2("PATCH", "settings", J{"engine": "local", "partner": ""}, "Models run on your server")},
+		{title: "Local models", about: about, value: tick(own && local), do: u.send2("PATCH", "settings", J{"engine": "local", "partner": ""}, "Models run on your server")},
 		{title: "OpenRouter", about: "Larger models, paid per use. Messages leave your server.", value: tick(own && !local), do: router}}
 	home := map[string]bool{}
 	for _, p := range s.L("partners") {
@@ -215,7 +215,7 @@ func (u *ui) models() ([]item, string, error) {
 			k, name, at = k+"@"+on, name+" on "+p.S("name"), "there"
 		}
 		found = found || k == who
-		out = append(out, item{title: name, about: "Your own account, signed in " + at, value: tick(who == k), do: u.send2("PATCH", "settings", J{"partner": k}, name+" answers your chats and code sessions")})
+		out = append(out, item{title: name, about: "Your own account, signed in " + at, value: tick(who == k), do: u.send2("PATCH", "settings", J{"partner": k}, name+" answers your chats and new code sessions")})
 	}
 	if !own && !found {
 		out = append(out, item{title: modelLine(s), about: "Not available now", value: tick(true)})
@@ -514,10 +514,10 @@ func (u *ui) github() ([]item, string, error) {
 		return []item{{title: "Connect GitHub", do: ask(&form{title: "Connect GitHub", note: "Make a token at https://github.com/settings/personal-access-tokens/new with read and write access to Contents, Pull requests and Administration.", yes: "Connect", fields: []field{{label: "Token", secret: true}}, send: func(v []string) (next, error) {
 			_, err := u.c.patch("settings", J{"githubToken": v[0]})
 			return next{say: "Connected"}, err
-		}})}}, "Cloud sessions work on your repositories, open pull requests and push new projects.", nil
+		}})}}, "Sessions on the server work on your repositories, open pull requests and push new projects.", nil
 	}
 	return []item{{title: g.S("login"), value: count(len(g.L("repos")), "repository", "repositories")},
-		{title: "Disconnect", do: sure("Disconnect GitHub?", "Cloud sessions can no longer open pull requests.", "Disconnect", u.send2("PATCH", "settings", J{"githubToken": ""}, "Disconnected"))}}, "", nil
+		{title: "Disconnect", do: sure("Disconnect GitHub?", "Sessions on the server can no longer open pull requests.", "Disconnect", u.send2("PATCH", "settings", J{"githubToken": ""}, "Disconnected"))}}, "", nil
 }
 func (u *ui) devices() ([]item, string, error) {
 	d, err := u.c.get("devices")

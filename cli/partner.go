@@ -12,21 +12,21 @@ import (
 	"time"
 )
 
-// Claude Code and Codex on this computer, with the sign-in they already have here. Which program runs is fixed in this file; a server only picks one of the two.
+// Claude Code, Codex and OpenCode on this computer, with the sign-in they already have here. Which program runs is fixed in this file; a server only picks one of them.
 //
 //go:embed partner.sh
 var partnerScript string
 
 func partnerPath() string {
 	h, _ := os.UserHomeDir()
-	return strings.Join([]string{filepath.Join(h, ".local/bin"), filepath.Join(h, ".claude/local"), os.Getenv("PATH"), "/usr/bin", "/bin", "/opt/homebrew/bin", "/usr/local/bin"}, ":")
+	return strings.Join([]string{filepath.Join(h, ".local/bin"), filepath.Join(h, ".claude/local"), filepath.Join(h, ".opencode/bin"), os.Getenv("PATH"), "/usr/bin", "/bin", "/opt/homebrew/bin", "/usr/local/bin"}, ":")
 }
 
-var partnerName = map[string]string{"claude": "Claude", "codex": "Codex"}
+var partnerName = map[string]string{"claude": "Claude", "codex": "Codex", "opencode": "OpenCode"}
 
 func partners() []string {
 	out := []string{}
-	for _, k := range []string{"claude", "codex"} {
+	for _, k := range []string{"claude", "codex", "opencode"} {
 		found := os.Getenv("QOWDI_PARTNER") != ""
 		for _, d := range filepath.SplitList(partnerPath()) {
 			if s, err := os.Stat(filepath.Join(d, k)); err == nil && !s.IsDir() && s.Mode()&0o111 != 0 {
@@ -41,7 +41,7 @@ func partners() []string {
 }
 
 func partner(cwd, kind string, log func(string), exit func(int)) (*running, error) {
-	if kind != "claude" && kind != "codex" {
+	if partnerName[kind] == "" {
 		return nil, errors.New("Update Qowdi on this computer first.")
 	}
 	c := exec.Command("/bin/sh", "-c", partnerScript, "partner", kind)
@@ -109,4 +109,15 @@ func partner(cwd, kind string, log func(string), exit func(int)) (*running, erro
 		})
 	}()
 	return a, nil
+}
+
+// providerName says who does the work in a code session
+func providerName(k string) string {
+	switch k {
+	case "local":
+		return "Local models"
+	case "openrouter":
+		return "OpenRouter"
+	}
+	return partnerName[k]
 }

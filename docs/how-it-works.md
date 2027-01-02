@@ -24,7 +24,7 @@ flowchart LR
 | Project files and commands | `server/files.js`, `shell.js` |
 | Watching, plans, goals and notifications | `server/watching.js`, `schedule.js`, `push.js` |
 | MCP servers | `server/mcp.js` |
-| Cloud sessions and pull requests | `server/cloud.js` |
+| Sessions on the server and pull requests | `server/cloud.js` |
 | The vault: sealing, filling in, wiping from results | `server/vault.js` |
 | Mail: looking in a mailbox, reading, sending | `server/mail.js` |
 | Mailboxes: which agent has which, and starting it when mail comes in | `server/mailboxes.js` |

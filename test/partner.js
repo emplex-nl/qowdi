@@ -1,4 +1,4 @@
-// Plays Claude Code and Codex for the tests: the same protocol, no account and no internet. What it is told to do is in the message.
+// Plays Claude Code, Codex and OpenCode for the tests: the same protocol, no account and no internet. What it is told to do is in the message.
 import { createInterface } from 'node:readline';
 import { writeFileSync } from 'node:fs';
 
@@ -16,15 +16,15 @@ const DO = {
     } else if (text.includes('RUN')) {
       const call = { toolCallId: 'run', kind: 'execute', title: 'ls', rawInput: { command: 'ls -a' } }; say({ sessionUpdate: 'tool_call', status: 'pending', ...call }); const pick = await may(call);
       say({ sessionUpdate: 'tool_call_update', toolCallId: 'run', status: pick === 'yes' ? 'completed' : 'failed', content: [{ type: 'content', content: { type: 'text', text: '```console\na.txt\n```' } }] }); talk(`Picked ${pick}.`, 'after');
-    } else talk(`${kind} ${asked} ${mode} [${text}]${chosen.model === 'default' ? '' : ` ${chosen.model} ${chosen.effort}`}`);
+    } else talk(`${kind} ${asked} ${mode || chosen.mode || ''} [${text}]${chosen.model === 'default' ? '' : ` ${chosen.model} ${chosen.effort}`}`);
     return { stopReason: 'end_turn' };
   },
 };
 const chosen = { model: 'default', effort: 'low' }; const pick = (id, category, all) => ({ id, name: id, category, type: 'select', currentValue: chosen[id], options: all.map((value) => ({ value, name: value.toUpperCase(), description: `About ${value}` })) });
-const options = () => [pick('model', 'model', ['default', 'big', 'small']), pick('effort', 'thought_level', chosen.model === 'small' ? ['low'] : ['low', 'high']), pick('mode', 'mode', ['auto'])];
+const options = () => [pick('model', 'model', ['default', 'big', 'small']), pick('effort', 'thought_level', chosen.model === 'small' ? ['low'] : ['low', 'high']), kind === 'opencode' ? { ...pick('mode', 'mode', ['build', 'plan']), currentValue: chosen.mode || 'plan' } : pick('mode', 'mode', ['auto'])];
 createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line); if (!m.method) { const o = m.result?.outcome; return asks.get(m.id)?.(o?.optionId || o?.outcome); }
-  const ok = (result) => send({ id: m.id, result }); const modes = { currentModeId: 'auto', availableModes: ['auto', 'default', 'read-only', 'workspace-write'].map((id) => ({ id, name: id })) };
+  const ok = (result) => send({ id: m.id, result }); const modes = kind === 'opencode' ? undefined : { currentModeId: 'auto', availableModes: ['auto', 'default', 'read-only', 'workspace-write'].map((id) => ({ id, name: id })) };
   if (m.method === 'initialize') return ok({ protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true }, sessionCapabilities: {} } });
   if (m.method === 'session/new') { cwd = m.params.cwd; return ok({ sessionId: 'one', modes, configOptions: options() }); }
   if (m.method === 'session/set_config_option') { chosen[m.params.configId] = m.params.value; return ok({ configOptions: options() }); }

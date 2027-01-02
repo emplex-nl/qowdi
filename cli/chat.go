@@ -277,6 +277,18 @@ func (u *ui) model() string {
 	if u.talk != nil && !u.talk.agent.B("plain") {
 		s = J{"engine": s["engine"], "models": s["models"]}
 	}
+	// A code session keeps who it began with
+	if t := u.talk; t != nil && t.kind == "code" {
+		k := t.with
+		if t.thread != nil {
+			k = t.thread.S("provider")
+		}
+		if usual, _, _ := strings.Cut(s.S("partner"), "@"); partnerName[k] != "" && k != usual {
+			return partnerName[k]
+		} else if partnerName[k] == "" && k != "" {
+			s = J{"engine": k, "models": s["models"]}
+		}
+	}
 	return modelLine(s)
 }
 
