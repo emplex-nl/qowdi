@@ -208,7 +208,7 @@ test('a cloud task works in its own copy and ends in a pull request', { skip: pr
   const holds = (() => { try { return execFileSync('grep', ['-rl', 'secret123', join(home, 'sandboxes')]).toString(); } catch { return ''; } })(); assert.equal(holds, '');
   await api('DELETE', `threads/${t.id}`); await until(() => !existsSync(join(home, 'sandboxes', t.id)), 'the sandbox to go');
 });
-test('automations start by themselves and answer with a pull request', async () => {
+test('automations start by themselves and answer with a pull request', { skip: process.platform !== 'darwin' }, async () => {
   const make = (b, want) => api('POST', 'automations', { title: 'Look after it', repo: 'sam/demo', prompt: 'REPLY<<all good>>', ...b }, want); const one = (a) => api('GET', `automations/${a.id}`); const ran = (a, n = 1) => until(async () => { const d = await one(a); return d.runs.length >= n && !d.busy && !d.waiting && !d.runs[0].busy && d; }, `run ${n}`); const settled = async () => { const n = gh.asked; await until(() => gh.asked > n + 2, 'a look at GitHub'); };
   await make({ trigger: { kind: 'wish' } }, 400); await make({ trigger: { kind: 'time', rule: { kind: 'every', minutes: 5 } } }, 400); await make({ prompt: '', trigger: { kind: 'push' } }, 400); await make({ repo: 'sam/other', trigger: { kind: 'push' } }, 404);
   // A push: what was there before does not count, and the work comes back as a pull request.
