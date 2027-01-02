@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.10.0, 2 January 2027
+
+**Providers**
+
+- **Every agent can use every provider**: your own models, OpenRouter, Venice, Claude, Codex or OpenCode. It stays the same agent, with its own instructions, memory and tools. OpenCode gets those tools only on your server.
+- **Settings, Models is simpler.** You choose one provider that answers everything. Turn on Advanced to choose per part. You only see what belongs to your choice.
+- **Live calls with every agent**, also on a local model.
+- **Codex makes pictures** with your own ChatGPT sign-in, without an API key.
+- Work that starts from a mail or an automation always uses a model of Qowdi itself, because others can write that text.
+
+**Memory**
+
+- Agents find the memories that fit your question, also when you use other words.
+- When a chat is quiet, Qowdi can pick out what is worth keeping. This starts by itself only with local models, and you can turn it off.
+- A changed fact replaces the old one. You can go back, pin, change and delete.
+
+**Mail for your own domain**
+
+- Your server can receive and send the mail of your agents itself. Qowdi shows the records to set and checks them. A mail server you already have for that domain can stay: use a name below it for the agents, such as agents.example.com.
+
+**Look**
+
+- There are 14 light and 14 dark themes.
+- The title bar of the Mac app has the colour of your theme.
+- The settings have a new layout, with calm loading and empty states. Devices moved to Account.
+- You can set a profile picture under Account.
+- In Code the buttons are left of the project. Click the chosen provider again to choose its model.
+- An agent that is working no longer takes more room in the sidebar.
+
 ## 0.9.0, 2 January 2027
 
 **Agents**

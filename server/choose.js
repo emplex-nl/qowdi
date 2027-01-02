@@ -2,7 +2,7 @@
 import { isCloud, needKey } from './services.js';
 import { config } from './config.js';
 import { busy } from './agent.js';
-import { closeCoder, partnerModels, partners, useOf } from './coders.js';
+import { closeCoder, partnerModels, partners, toolNote, useOf } from './coders.js';
 import { all } from './db.js';
 import { fail } from './fail.js';
 import { loadAllVoices, modelName, voicesFor } from './provider.js';
@@ -18,7 +18,7 @@ export function useFrom(userId, job, v, before) {
 }
 export const usesFrom = (userId, uses) => Object.fromEntries(Object.entries(uses && typeof uses === 'object' ? uses : {}).map(([job, v]) => [job, useFrom(userId, job, v, config.uses[job])]));
 export function agentModels(userId, asked, agent) {
-  const before = modelsOf(agent); const o = {}; for (const job of AGENT_JOBS) { const u = asked?.[job]; if (u?.engine && !isOwn(u.engine)) fail(400, 'Agents use OpenRouter, Venice or a local model.'); const clean = useFrom(userId, job, u, before[job]); if (clean) o[job] = clean; }
+  const before = modelsOf(agent); const o = {}; for (const job of AGENT_JOBS) { const clean = useFrom(userId, job === 'chat' ? 'agent' : job, asked?.[job], before[job]); if (clean) o[job] = clean; }
   return JSON.stringify(o);
 }
 // A session that is new, or one that goes on with another model. Where it works does not change.
@@ -27,13 +27,16 @@ export function changeModel(t, b) {
   if (b.model === undefined && b.effort === undefined) return {}; if (t.kind !== 'code') fail(400, 'Only a session has a model of its own.'); if (busy(t.id)) fail(409, 'Wait until this answer is done, then choose another model.');
   const provider = t.provider || kindOf(useOf(t).engine); closeCoder(t.id); return { provider, model: '', effort: '', ...sessionModel(provider, { model: b.model ?? t.model, effort: b.effort ?? (b.model === undefined ? t.effort : '') }) };
 }
-export function sessionView(t) {
-  const use = useOf(t); let name = ''; try { name = isOwn(use.engine) ? modelName('chat', '', use) : use.model; } catch { /* no longer installed */ }
-  return { engine: isOwn(use.engine) ? '' : use.engine, provider: kindOf(use.engine), model: t.model, effort: t.effort, modelName: name };
-}
+const shown = (use) => { let name = ''; try { name = isOwn(use.engine) ? modelName('chat', '', use) : use.model; } catch { /* no longer installed */ }
+  return { engine: isOwn(use.engine) ? '' : use.engine, provider: kindOf(use.engine), modelName: name };
+};
+// `note` says what is missing there, such as the tools of Qowdi.
+export const sessionView = (t) => { const use = useOf(t); const note = toolNote(t, use); return { ...shown(use), model: t.model, effort: t.effort, ...(note && { note }) }; };
+// Who an agent answers with now, whether that was chosen for it or follows from Settings
+export const agentUse = (a) => { const use = resolve('agent', { agent: a }); const note = toolNote({ kind: 'chat' }, use); return { ...shown(use), model: use.model, effort: use.effort, on: use.on, ...(note && { note }) }; };
 // For the app: which choices there are, with a name for each
 export const choicesView = () => ({ advanced: config.advanced, uses: Object.fromEntries(Object.entries(config.uses).filter(([, u]) => u?.engine)), library: config.library.map((m) => ({ id: m.id, kind: m.kind, name: m.settings.name || 'Local model', active: config.local[m.kind]?.model === m.settings.model })) });
-export const learnVoices = () => loadAllVoices([resolve('speech'), ...(config.advanced ? all('SELECT models FROM agents WHERE plain=0').map((a) => modelsOf(a).speech) : [])]).catch(() => {});
+export const learnVoices = () => loadAllVoices([resolve('speech'), ...all('SELECT models FROM agents WHERE plain=0').map((a) => modelsOf(a).speech)]).catch(() => {});
 
 export const chooseApi = {
   // Without more: the one that answers chats. Otherwise the one that is asked for, such as ?engine=claude@<id>&model=opus

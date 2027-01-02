@@ -106,7 +106,7 @@ func login(address string) (*Client, error) {
 		if s.new {
 			first = "This server has another certificate than before.\nThe new"
 		}
-		fmt.Fprintf(os.Stderr, "%s fingerprint is\n\n  %s\n\nCompare it with Qowdi, Settings, Devices, Certificate fingerprint.\n", first, s.print())
+		fmt.Fprintf(os.Stderr, "%s fingerprint is\n\n  %s\n\nCompare it with Qowdi, Settings, Account, Certificate fingerprint.\n", first, s.print())
 		y, err := line("Is it the same? [y]es, [n]o: ")
 		if err != nil {
 			return nil, err

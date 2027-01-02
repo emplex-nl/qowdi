@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS mailbox_agents(id TEXT PRIMARY KEY, mailbox_id TEXT N
 CREATE TABLE IF NOT EXISTS mails(id INTEGER PRIMARY KEY, mailbox_id TEXT NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE, address TEXT NOT NULL, mark TEXT NOT NULL, out INTEGER NOT NULL DEFAULT 0, mail TEXT NOT NULL, created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS mails_of ON mails(mailbox_id, address, id);
 CREATE TABLE IF NOT EXISTS mail_runs(id TEXT PRIMARY KEY, mailbox_id TEXT NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE, link_id TEXT NOT NULL REFERENCES mailbox_agents(id) ON DELETE CASCADE, agent_id TEXT NOT NULL, user_id TEXT NOT NULL, mail TEXT NOT NULL, sender TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'waiting', tries INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', thread_id TEXT NOT NULL DEFAULT '', replied INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mail_queue(id INTEGER PRIMARY KEY, mailbox_id TEXT NOT NULL REFERENCES mailboxes(id) ON DELETE CASCADE, agent_id TEXT NOT NULL, user_id TEXT NOT NULL, file TEXT NOT NULL, sender TEXT NOT NULL, rcpt TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'waiting', tries INTEGER NOT NULL DEFAULT 0, next INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', told INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, done INTEGER);
 CREATE INDEX IF NOT EXISTS mail_runs_of ON mail_runs(link_id, created);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
@@ -54,9 +55,27 @@ add('goals', [['home', "TEXT NOT NULL DEFAULT ''"], ['by_whom', "TEXT NOT NULL D
 add('feed', [['need', 'INTEGER NOT NULL DEFAULT 0'], ['schedule_id', "TEXT NOT NULL DEFAULT ''"]]);
 // Agents take initiative now. Switched on once for the ones that were there; who turns it off again keeps it off.
 if (!sqlite.prepare("SELECT 1 FROM kv WHERE key='initiative'").get()) { sqlite.prepare('UPDATE agents SET proactive=1,checked=? WHERE plain=0').run(Date.now()); sqlite.exec("INSERT INTO kv(key,value) VALUES('initiative','1')"); }
-// The themes someone chose, for the next device they sign in on.
-add('users', [['look', "TEXT NOT NULL DEFAULT ''"]]);
+add('mails', [['size', 'INTEGER NOT NULL DEFAULT 0']]);
+// The themes someone chose, for the next device they sign in on, and the name of the file with their picture.
+add('users', [['look', "TEXT NOT NULL DEFAULT ''"], ['avatar', "TEXT NOT NULL DEFAULT ''"]]);
 sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS one_plain ON agents(user_id) WHERE plain=1');
+// What an agent remembers (memory.js). `n` is a number of our own for the word index, because a copy of the database may number its rows anew.
+add('memories', [['n', 'INTEGER'], ['kind', "TEXT NOT NULL DEFAULT ''"], ['subject', "TEXT NOT NULL DEFAULT ''"], ['importance', 'INTEGER NOT NULL DEFAULT 2'], ['pinned', 'INTEGER NOT NULL DEFAULT 0'], ['source', "TEXT NOT NULL DEFAULT ''"], ['used', 'INTEGER'], ['uses', 'INTEGER NOT NULL DEFAULT 0'], ['until', 'INTEGER'], ['ended', 'INTEGER'], ['replaced_by', "TEXT NOT NULL DEFAULT ''"], ['vector', 'BLOB'], ['vector_of', "TEXT NOT NULL DEFAULT ''"]]);
+add('threads', [['learned', 'INTEGER NOT NULL DEFAULT 0']]);
+sqlite.exec('CREATE INDEX IF NOT EXISTS memories_of ON memories(agent_id, ended); CREATE INDEX IF NOT EXISTS memories_n ON memories(n); CREATE INDEX IF NOT EXISTS memories_next ON memories(replaced_by)');
+// The index follows the table by itself, also when an agent is deleted. A Node without full text search gets by without it.
+export const fullText = (() => {
+  const L = (c) => `replace(replace(${c},'ł','l'),'Ł','L')`; // the one Polish letter that SQLite does not take as its plain letter
+  try { const fresh = !sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name='memory_words'").get(); sqlite.exec("CREATE VIRTUAL TABLE IF NOT EXISTS memory_words USING fts5(agent_id UNINDEXED, text, subject, prefix='3 4 5', tokenize='unicode61 remove_diacritics 2')"); sqlite.prepare('SELECT 1 FROM memory_words LIMIT 1').get(); if (fresh) sqlite.exec("INSERT INTO memory_words(memory_words,rank) VALUES('secure-delete',1)"); }
+  catch { for (const t of ['memory_add', 'memory_change', 'memory_gone']) sqlite.exec(`DROP TRIGGER IF EXISTS ${t}`); return false; }
+  const put = `INSERT INTO memory_words(rowid,agent_id,text,subject) SELECT n,agent_id,${L('text')},${L('subject')} FROM memories`;
+  sqlite.exec(`BEGIN; UPDATE memories SET n=(SELECT COALESCE(MAX(n),0) FROM memories)+rowid WHERE n IS NULL;
+${put} WHERE n NOT IN (SELECT rowid FROM memory_words); DELETE FROM memory_words WHERE rowid NOT IN (SELECT n FROM memories);
+CREATE TRIGGER IF NOT EXISTS memory_add AFTER INSERT ON memories BEGIN UPDATE memories SET n=(SELECT COALESCE(MAX(n),0)+1 FROM memories) WHERE id=new.id; ${put} WHERE id=new.id; END;
+CREATE TRIGGER IF NOT EXISTS memory_change AFTER UPDATE OF text,subject ON memories BEGIN UPDATE memory_words SET text=${L('new.text')},subject=${L('new.subject')} WHERE rowid=new.n; END;
+CREATE TRIGGER IF NOT EXISTS memory_gone AFTER DELETE ON memories BEGIN DELETE FROM memory_words WHERE rowid=old.n; END; COMMIT`);
+  return true;
+})();
 
 const cache = new Map();
 const prepare = (sql) => { let s = cache.get(sql); if (!s) cache.set(sql, s = sqlite.prepare(sql)); return s; };

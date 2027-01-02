@@ -79,7 +79,7 @@ enum Meeting { case ready(Address), unknown(Address) }
         } catch let e as Trouble { throw e } catch {
             let seen = guardian.seen
             if !seen.isEmpty, a.pin.isEmpty { var b = a; b.pin = seen; return .unknown(b) }
-            if !seen.isEmpty { throw Trouble("This is not the computer from the code. Its certificate is different. Scan a new code in Qowdi, Settings, Your phone.") }
+            if !seen.isEmpty { throw Trouble("This is not the computer from the code. Its certificate is different. Scan a new code in Qowdi, Settings, Account.") }
             throw Trouble("Nothing answers at \(a.url.host() ?? "that address"). Check that the computer is on, that Qowdi runs, and that you are on the same Wi-Fi.")
         }
     }

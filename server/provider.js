@@ -5,7 +5,8 @@ import { config, saveConfig } from './config.js';
 import { insert, now } from './db.js';
 import { NO_MEMORY, localFetch } from './engine.js';
 import { fit, paint, pick, shapeFor } from './paint.js';
-import { localModel, resolve } from './uses.js';
+import { PARTNERS } from './partner.js';
+import { isPartner, kindOf, localModel, resolve } from './uses.js';
 import { playable, toWav } from './v1/convert.js';
 import { veniceChat, veniceCost, veniceKnows, veniceSound, veniceVoices, voiceKey } from './venice.js';
 
@@ -29,8 +30,9 @@ export const localNow = () => localModel('chat', useNow());
 const EMBED = 'baai/bge-m3'; // for OpenRouter
 const useFor = (kind, agent) => kind === 'chat' ? useNow() : kind === 'embedding' ? { engine: config.engine, model: '' } : resolve(kind, { agent });
 export const modelName = (kind, asked, use = useFor(kind)) => {
-  if (use.engine === 'local') return localModel(kind, use)?.name || 'Local model';
+  if (use.engine === 'local') return localModel(kind, use)?.name || 'Local model'; if (isPartner(use.engine)) return use.model || PARTNERS[kindOf(use.engine)];
   if (use.engine === 'venice') return asked && veniceKnows(kind, asked) ? asked : use.model || config.venice[kind];
+  if (use.engine === 'codex') return 'gpt-image';
   return asked && asked.includes('/') ? asked : use.model || config.openrouter[kind] || EMBED;
 };
 export function log(meta, row) {
@@ -39,7 +41,7 @@ export function log(meta, row) {
 
 // The raw OpenAI-style call, used by agents and by /v1.
 export async function rawChat(path, body, signal) {
-  const engine = engineNow(); const local = engine === 'local';
+  const engine = engineNow(); const local = engine === 'local'; if (isPartner(engine)) throw fail(`${PARTNERS[kindOf(engine)]} can not do this. Add a key for OpenRouter or Venice, or install a local model, in Settings, Models.`, 503);
   const payload = { ...body, model: modelName('chat', body.model) };
   if (local) {
     const m = localNow();

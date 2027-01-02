@@ -1,0 +1,16 @@
+// The demo of a domain on this server: made-up records, all under names and addresses that are reserved for examples.
+const KEY = 'v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAthisIsTheDemoAndNotARealKeyq7Xn2vKc0fWm4Yt9bLsR1uJhE6gZoQd3aPxVi8TzNwCkMyBr5HjDl0UeSf2GoIpAv7cXtKn4RmWq9YbZs1LuQIDAQAB';
+const IP = '203.0.113.24'; const minutes = (n) => Date.now() - n * 60_000;
+export const here = (o) => ({ via: 'here', main: 'example.com', forward: false, forwarder: '', send: 'direct', host: `mail.agents.example.com`, ready: false, proven: 0, ...o });
+export const lookAt = (v) => { const domain = String(v || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^.*@/, '').replace(/[/.]+$/, ''); const mail = !/new|empty/.test(domain); return { domain, mail, by: mail ? 'Zoho' : '', mx: mail ? ['mx.zoho.eu'] : [], suggestion: `agents.${domain}` }; };
+// The first look finds a part, as in real life: a new record takes a while to show up.
+const looks = new Map();
+export function look(box, mail, count) {
+  const h = box.here; const n = (looks.get(box.id) || 0) + (count ? 1 : 0); looks.set(box.id, n); const done = h.ready || n > 2; const at = box.address; const sends = h.send !== 'none'; const row = (id, type, name, value, more) => ({ id, type, name, value, state: !n && !h.ready ? 'new' : done ? 'ok' : 'missing', found: done ? value : '', note: '', ...more });
+  const rows = [row('a', 'A', h.host, IP), row('mx', 'MX', at, h.host, { priority: 10 }), sends && h.send !== 'relay' && row('spf', 'TXT', at, 'v=spf1 mx ~all', n && !done ? { state: 'wrong', found: 'v=spf1 -all', value: 'v=spf1 mx -all', note: 'Change the record that is there to this. Do not add a second one.' } : {}), sends && row('dkim', 'TXT', `qowdi._domainkey.${at}`, KEY), sends && h.forward && row('dkim2', 'TXT', `qowdi._domainkey.${h.main}`, KEY), sends && row('dmarc', 'TXT', `_dmarc.${at}`, 'v=DMARC1; p=quarantine'), h.send === 'direct' && row('ptr', 'PTR', IP, h.host, { soft: true })].filter(Boolean);
+  if (done) h.ready = true;
+  return { host: h.host, ip: IP, port: 25, checked: n || h.ready ? Date.now() : 0, direct: h.send === 'direct', relay: h.send === 'relay' ? box.smtp?.[0] || '' : '', rows, incoming: h.proven ? { state: 'ok', at: h.proven } : { state: 'waiting', address: `postmaster@${at}` }, outgoing: h.send === 'direct' ? { state: n || h.ready ? 'ok' : 'new' } : null,
+    forwards: h.forward ? mail.filter((l) => l.mailboxId === box.id && l.own.endsWith(`@${h.main}`)).map((l) => ({ agent: l.agent, from: l.own, to: `${l.own.split('@')[0]}@${at}` })) : [],
+    queue: h.proven ? [{ id: 1, rcpt: 'orders@paperclips.example', subject: 'Order 2041', status: 'waiting', error: '451 4.7.1 Try again later', tries: 2, next: minutes(-14), created: minutes(21) }] : [], notes: [] };
+}
+export function add(b, id) { const relay = b.send === 'relay'; const address = b.address || b.domain; return { id, kind: 'domain', provider: '', name: b.name || address, address, enabled: true, sends: b.send !== 'none', checked: 0, problem: '', agents: [], user: '', sender: '', imap: null, smtp: relay ? [b.smtpHost, Number(b.smtpPort) || 465] : null, smtpUser: b.smtpUser || '', here: here({ main: b.domain, forward: !!b.forward, send: b.send, host: `mail.${address}` }) }; }

@@ -4,14 +4,13 @@
 //   edit  - changes files in a project, or acts on a website; asks unless the agent is trusted with it
 //   always - spends the user's money; asks every time, whatever was agreed before
 //   ask   - reaches this computer or the outside world; asks every time, except in "full access"
-import { all, get, id, insert, now, parse, run } from './db.js';
+import { all, get, id, now, parse, run } from './db.js';
 import { accountTools } from './accounts.js';
 import { appOf, faultsOf, start, stop } from './apps.js';
 import { act, browserInstalled, label, paying, placeOf, site } from './browser.js';
 import { readUserTab, userTab } from './tabs.js';
 import { look } from './check.js';
 import { config, dir } from './config.js';
-import { emit } from './bus.js';
 import { hands } from './devices.js';
 import { textOf } from './documents.js';
 import { saveFile } from './files.js';
@@ -21,6 +20,7 @@ import { boardTools } from './board.js';
 import { ownFreedom, teamTools } from './team.js';
 import { hasPlugin } from './plugins.js';
 import * as mail from './mail.js';
+import { memoryTools } from './memory.js';
 import { callTool, slug } from './mcp.js';
 import { readCapped, safeFetch } from './net.js';
 import { appleScript } from './shell.js';
@@ -130,10 +130,6 @@ export const TOOLS = {
   mail_read: { access: 'read', mail: true, about: 'Read one mail.', schema: schema({ id: S('Id from mail_list'), mailbox: S('Which of your addresses') }, ['id']), title: () => 'Read a mail', run: async (c, a) => outside(mail.show(await mail.fetchMail(c, a))) },
   mail_file: { access: 'read', mail: true, about: 'Save a file that came with a mail, and read the text in it.', schema: schema({ id: S('Id of the mail'), name: S('Name of the file'), mailbox: S('Which of your addresses') }, ['id', 'name']), title: (a) => `Opened ${short(a.name, 80)}`, async run(c, a) { const { file, text } = await mail.attachment(c, a); c.attach(file); return `Saved as file id ${file.id}.${text ? `${text.length > 8000 ? ' It starts with this; read_attachment has the rest.' : ''}\n${outside(text.slice(0, 8000))}` : ' There is no text in it that can be read.'}`; } },
   mail_send: { access: 'ask', mail: true, about: 'Send a mail from your mailbox. For an answer, give reply_to and leave out the subject.', schema: schema({ to: { type: 'array', items: { type: 'string' }, description: 'Addresses. For an answer you can leave this out' }, cc: { type: 'array', items: { type: 'string' } }, subject: S('Subject'), text: S('The whole mail as plain text'), reply_to: S('Id of the mail you answer'), files: { type: 'array', items: { type: 'string' }, description: 'File ids to send along' }, mailbox: S('Which of your addresses') }, ['text']), title: async (a, c) => { const d = await mail.draft(c, a); return `Mail to ${short(d.to.join(', '), 80)}: ${short(d.subject, 80)}`; }, detail: async (a, c) => ({ code: mail.preview(await mail.draft(c, a)) }), free: (c, a) => mail.free(c, a), run: (c, a) => mail.send(c, a) },
-  remember: { access: 'safe', about: 'Save one lasting fact or preference about the user. Not for passing details, and never for passwords.', schema: schema({ fact: S('One short sentence') }), title: (a) => `Remembered: ${short(a.fact)}`, run(c, a) { if (get('SELECT 1 FROM memories WHERE agent_id=? AND text=?', c.agent.id, a.fact)) return 'Already known.'; insert('memories', { id: id(), user_id: c.agent.user_id, agent_id: c.agent.id, text: String(a.fact).slice(0, 500), created: now() }); emit(c.agent.user_id, 'changed', { what: 'memories' }); return 'Saved.'; } },
-  forget: { access: 'safe', about: 'Remove a saved fact, by its id from the memory list.', schema: schema({ memory_id: S('Memory id') }), title: () => 'Forgot a saved fact', run(c, a) { const r = run('DELETE FROM memories WHERE id=? AND agent_id=?', String(a.memory_id), c.agent.id); emit(c.agent.user_id, 'changed', { what: 'memories' }); return r.changes ? 'Removed.' : 'No memory has that id.'; } },
-  recall: { access: 'read', about: 'Search your earlier chats with the user.', schema: schema({ words: S('One to three key words') }), title: (a) => `Looked back for “${short(a.words)}”`,
-    run(c, a) { const w = String(a.words).split(/\s+/).filter(Boolean).slice(0, 3); const rows = all(`SELECT m.role,m.content,m.created FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.agent_id=? AND m.role IN('user','assistant') ${w.map(() => 'AND m.content LIKE ?').join(' ')} ORDER BY m.id DESC LIMIT 8`, c.agent.id, ...w.map((x) => `%${x}%`)); return rows.map((r) => `${new Date(r.created).toISOString().slice(0, 10)} ${r.role}: ${short(r.content, 400)}`).join('\n') || 'Nothing found.'; } },
   watch: { access: 'safe', about: 'Keep an eye on something for the user. You check it yourself on a rhythm and the user only hears about it when there is news. Use it without being asked when something will change later: a parcel, price, flight, ticket sale, match, release or answer they wait for.', schema: schema({ title: S('What you watch, in a few words, in the user\'s language'), look_for: S('What to check, where, and what counts as news. Include every detail you need later, such as names, links, dates and limits'), ...WHEN, until: S('Stop after this date, 2030-05-01'), nights: { type: 'boolean', description: 'Also check between 23:00 and 7:30' }, replaces: S('Id of an entry this changes') }, ['title', 'look_for']), title: (a) => `Keeping an eye on “${short(a.title)}”`,
     run(c, a) { const { item, same } = plan(c.agent, { ...a, prompt: a.look_for }, 'watch', c.home || c.thread.id); if (same) return `You are already watching this: [${same.id}] ${same.title}, ${describe(parse(same.rule))}. Use replaces to change it.`; c.card(cardOf(item)); return `Watching [${item.id}]: ${describe(parse(item.rule))}. First check ${new Date(item.next).toLocaleString('en-GB')}. Tell the user in one short sentence that you keep an eye on it.`; } },
   plan_later: { access: 'safe', about: 'Remind the user, or do something, at a time or on repeat. The prompt is what you will be told at that time. To check whether something changed, use watch.', schema: schema({ title: S('Short name, in the user\'s language'), prompt: S('Full instruction to yourself'), ...WHEN, replaces: S('Id of an entry this changes') }, ['title', 'prompt']), title: (a) => `Planned “${short(a.title)}”`,
@@ -181,7 +177,7 @@ function whole(t) { if (String(t).length > 200_000) throw new Error('That change
 const CODE = new Set(['web_search', 'web_read', 'browser_open', 'browser_read', 'browser_user_tab', 'browser_scroll', 'browser_click', 'browser_type', 'vault_fill', 'vault_request', 'vault_new_login', 'vault_save_from_page', 'vault_new_secret', 'vault_new_password', 'vault_delete', 'user_step', 'use_skill', 'ask_teammate', 'remember', 'read_attachment', 'list_files', 'read_file', 'search_files', 'find_files', 'plan_steps', 'write_file', 'edit_file', 'run_command', 'start_app', 'check_app', 'app_log', 'stop_app']);
 export function toolsFor({ agent, thread, depth }) {
   const kept = new Set(agent.plain ? [] : all('SELECT DISTINCT kind FROM vault WHERE agent_id=?', agent.id).map((r) => r.kind));
-  const list = Object.entries({ ...TOOLS, ...taskTools, ...fileTools, ...makerTools, ...boardTools, ...teamTools }).filter(([name, t]) =>
+  const list = Object.entries({ ...TOOLS, ...memoryTools, ...taskTools, ...fileTools, ...makerTools, ...boardTools, ...teamTools }).filter(([name, t]) =>
     (!t.mac || process.platform === 'darwin') && (!name.startsWith('browser_') || (browserInstalled() && !(agent.plain && thread.kind === 'chat') && (name !== 'browser_user_tab' || userTab(agent))))
     && (thread.kind === 'code' ? CODE.has(name) : !/^(start|stop|check)_app$|^app_log$/.test(name) && (name !== 'plan_steps' || thread.kind === 'goal')) && (!depth || !['ask_teammate', 'watch', 'plan_later', 'stop_watching'].includes(name)) && !(name === 'user_step' && (depth || thread.origin?.startsWith('mail'))) && !(name === 'plan_later' && thread.kind === 'goal' && !ownFreedom(thread, agent))
     && (!t.team || (!depth && thread.kind !== 'code' && thread.origin !== 'mail-open'))

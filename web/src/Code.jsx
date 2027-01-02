@@ -1,21 +1,22 @@
-import { Ellipsis, GitBranch, ShieldCheck } from 'lucide-react';
+import { Tooltip } from '@lobehub/ui';
+import { ChevronDown, Ellipsis, GitBranch } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { attempt, go, post, useLoad, useStore } from './lib.js';
 import { closeFolder, openFolder, useDevice } from './device.js';
 import { Btn, Choose, Icon, IconButton, Sheet, Text } from './ui.jsx';
-import { Chat, TRUST } from './Chat.jsx';
-import { ModelButton, modelOf, usualModel } from './Models.jsx';
+import { Chat } from './Chat.jsx';
+import { ModelSheet, modelOf, usualModel } from './Models.jsx';
 import { isCloud, isPartner, Logo, nameOf, PROVIDERS, usual } from './providers.jsx';
 
 const Pick = ({ icon: I, className = '', ...p }) => <div className={`pick ${className}`}>{I && <I size={15} aria-hidden="true" />}<Choose variant="borderless" {...p} /></div>;
 
-// Who does the work: three providers with their logo, the chosen one always among them, and the others behind More.
-// One that is not installed can be chosen too, and then says what it needs.
-function Providers({ value, onChange, has }) {
-  const [all, setAll] = useState(false); const ids = Object.keys(PROVIDERS); const row = [...ids.filter(has), ...ids.filter((k) => !has(k))].slice(0, 3); if (!row.includes(value)) row[2] = value;
+// Who does the work: three providers with their logo, the chosen one always among them (and it keeps its place when you look at another), and the others behind More.
+// One that is not installed can be chosen too, and then says what it needs. Choosing the chosen one again opens its models, which a radio button does not tell by itself.
+function Providers({ value, onChange, has, model, own, onModel }) {
+  const [all, setAll] = useState(false); const ids = Object.keys(PROVIDERS); const row = [...ids.filter(has), ...ids.filter((k) => !has(k))].slice(0, 3); const third = useRef(); if (!row.includes(value)) third.current = value; if (third.current && !row.includes(third.current)) row[2] = third.current;
   const needs = (k) => has(k) ? '' : isCloud(k) ? 'Needs a key' : 'Not installed';
-  return <><fieldset className="tiles"><legend className="sr">Provider</legend>{row.map((k) => <label key={k} className={has(k) ? 'tile' : 'tile off'}><input type="radio" name="provider" className="sr" checked={k === value} onChange={() => onChange(k)} /><Logo of={k} size={22} /><span>{nameOf(k)}{!has(k) && <span className="sr">, {needs(k)}</span>}</span></label>)}
-    <button type="button" className="tile" aria-haspopup="dialog" onClick={() => setAll(true)}><Ellipsis size={22} aria-hidden="true" /><span>More</span></button></fieldset>
+  return <><fieldset className="tiles"><legend className="sr">Provider</legend>{row.map((k) => { const again = k === value && onModel; return <Tooltip key={k} title={`${model}. Click again to change`} disabled={!again}><label className={has(k) ? 'tile' : 'tile off'}><input type="radio" name="provider" className="sr" checked={k === value} aria-describedby={again ? 'tile-model' : undefined} onChange={() => onChange(k)} onClick={() => again && onModel()} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && again && !e.repeat) { e.preventDefault(); onModel(); } }} /><Logo of={k} size={22} /><span>{nameOf(k)}{!has(k) && <span className="sr">, {needs(k)}</span>}</span>{again && <span className={own ? 'hinted own' : 'hinted'} aria-hidden="true">{!own && <ChevronDown size={12} />}</span>}</label></Tooltip>; })}
+    <button type="button" className="tile" aria-haspopup="dialog" onClick={() => setAll(true)}><Ellipsis size={22} aria-hidden="true" /><span>More</span></button>{onModel && <span id="tile-model" className="sr">Model: {model}. Press Space or Enter to change it.</span>}</fieldset>
     {all && <Sheet title="Other providers" onClose={() => setAll(false)} width={420}><ul className="list flat">{ids.filter((k) => !row.includes(k)).map((k) => <li key={k}><button type="button" className="item" onClick={() => { onChange(k); setAll(false); }}><Logo of={k} size={22} /><span className="tx"><span className="t">{nameOf(k)}</span></span>{!has(k) && <span className="muted small">{needs(k)}</span>}</button></li>)}</ul></Sheet>}</>;
 }
 // Asks one thing in a popup: a name for the new project, or which repository.
@@ -29,7 +30,7 @@ const Out = ({ href, children }) => <a href={href} {...(href.startsWith('http') 
 
 export function Code({ id }) {
   const { status } = useStore((s) => s.me); const device = useDevice(); const online = useLoad(id ? null : 'code/computers', ['computers']); const computers = online.data || [];
-  const [picked, setPicked] = useState(''); const [want, setWant] = useState(''); const [cwd, setCwd] = useState(localStorage.project || ''); const [trust, setTrust] = useState('ask');
+  const [picked, setPicked] = useState(''); const [want, setWant] = useState(''); const [cwd, setCwd] = useState(localStorage.project || ''); const [models, setModels] = useState(false);
   const [repo, setRepo] = useState(localStorage.repo || ''); const [typed, setTyped] = useState(localStorage.otherRepo || ''); const [ask, setAsk] = useState(null); const [base, setBase] = useState(''); const [model, setModel] = useState({});
   // The app on a computer opens the folders of that computer. Everywhere else you choose from the folders that are open on your computers now.
   const here = device && (device.partners || computers.find((c) => c.id === device.id)?.partners);
@@ -47,24 +48,24 @@ export function Code({ id }) {
   const who = nameOf(provider); const lack = ok ? null : isCloud(provider) && !ready[provider] ? [`${who} needs a key.`, 'Add key', '/settings/models'] : provider === 'local' && !ready.local ? ['There is no local model on your server yet.', 'Settings', '/settings/models']
     : cloud ? [`${who} is not installed on your server.`, 'How to install', PROVIDERS[provider][2]] : device ? [`${who} is not installed on this Mac.`, 'How to install', PROVIDERS[provider][2]] : spots.length ? [`${who} is not installed on ${[...new Set(spots.map((s) => s.on))].join(' or ')}.`, 'How to install', PROVIDERS[provider][2]] : ['Open a folder in Qowdi on your computer first.', 'Get the app', '/apps'];
   const mine = model.of === provider ? { model: model.model, effort: model.effort } : {};
+  const normal = usualModel(status, provider); const name = [(mine.model && (model.name || mine.model)) || normal, mine.effort].filter(Boolean).join(', ');
   const start = async (m) => {
     if (lack) throw new Error(lack[0]); localStorage.provider = provider;
     if (cloud) { const title = fresh ? await new Promise((done, stop) => setAsk({ name: nameFrom(m?.content || ''), done, stop: () => stop(new DOMException('', 'AbortError')) })) : ''; localStorage.repo = chosen; return post('threads', { kind: 'code', provider, ...mine, cloud: true, title, repo: chosen, base: base || main || '' }); }
-    const on = folder || await pick(); if (!on) throw new DOMException('', 'AbortError'); return post('threads', { kind: 'code', provider, ...mine, deviceId: on.id, cwd: on.path, trust });
+    const on = folder || await pick(); if (!on) throw new DOMException('', 'AbortError'); return post('threads', { kind: 'code', provider, ...mine, deviceId: on.id, cwd: on.path });
   };
   const short = (n) => hub.data?.login && n.startsWith(`${hub.data.login}/`) ? n.slice(hub.data.login.length + 1) : n; // your own repositories go by their own name
   const choose = (v) => { if (v === 'connect') return go('/settings/github'); if (v === 'other') return setAsk({ repo: true }); setRepo(v === 'new' ? '' : v); setBase(''); };
   const shut = () => { ask.stop?.(); setAsk(null); };
   return <><Chat code id={id} start={start} ideas={[]} provider={provider}
-    first={<><IconButton icon={cloud ? 'cloud' : 'laptop'} label={cloud ? 'Runs on your server. Switch to a computer' : `Runs on ${device ? 'this Mac' : 'your computer'}. Switch to the server`} onClick={() => { const v = cloud ? 'local' : 'cloud'; setWant(v); localStorage.place = v; }} />
-      {cloud ? <Pick className="what" label="Project" showSearch={repos.length > 8} value={chosen || 'new'} onChange={choose} options={[['new', 'New project'], ...repos.map((r) => [r.name, short(r.name)]), ...(chosen && !listed ? [[chosen, chosen]] : []), ['other', 'Other repository…'], !status.github && ['connect', 'Connect GitHub…']].filter(Boolean)} />
+    first={<IconButton icon={cloud ? 'cloud' : 'laptop'} label={cloud ? 'Runs on your server. Switch to a computer' : `Runs on ${device ? 'this Mac' : 'your computer'}. Switch to the server`} onClick={() => { const v = cloud ? 'local' : 'cloud'; setWant(v); localStorage.place = v; }} />}
+    project={cloud ? <Pick className="what" label="Project" showSearch={repos.length > 8} value={chosen || 'new'} onChange={choose} options={[['new', 'New project'], ...repos.map((r) => [r.name, short(r.name)]), ...(chosen && !listed ? [[chosen, chosen]] : []), ['other', 'Other repository…'], !status.github && ['connect', 'Connect GitHub…']].filter(Boolean)} />
         : folder ? <Pick className="what" label="Folder" value={keyOf(folder)} onChange={(v) => { if (v === 'open') return attempt(pick); if (v === 'close') return attempt(() => closeFolder(folder.path)); keep(v); }} options={[...folders.map((s) => [keyOf(s), many ? `${s.name} · ${s.on}` : s.name]), ...(device ? [['open', 'Open folder…'], ['close', `Close ${folder.name}`]] : [])]} />
-          : device && <Btn type="button" size="small" variant="text" icon={<Icon name="folder" size={15} />} onClick={() => attempt(pick)}>Open folder…</Btn>}</>}
-    under={<div className="under"><Providers value={provider} has={has} onChange={(k) => { setPicked(k); setWant(''); localStorage.provider = k; }} />
+          : device && <Btn type="button" size="small" variant="text" icon={<Icon name="folder" size={15} />} onClick={() => attempt(pick)}>Open folder…</Btn>}
+    under={<div className="under"><Providers value={provider} has={has} model={name} own={!!(mine.model || mine.effort)} onModel={lack ? undefined : () => setModels(true)} onChange={(k) => { setPicked(k); setWant(''); localStorage.provider = k; }} />
       {lack ? <p className="muted small lack" role="status">{lack[0]} <Out href={lack[2]}>{lack[1]}</Out></p>
-        : cloud ? listed && <Pick icon={GitBranch} label="Branch" showSearch value={base || main} onChange={setBase} options={(Array.isArray(branches.data) ? branches.data : main ? [main] : []).map((b) => [b.name || b, b.name || b])} />
-        : <Pick icon={ShieldCheck} label="Permissions" value={trust} onChange={setTrust} options={TRUST} />}
-      {!lack && <ModelButton engine={isPartner(provider) && !cloud && folder ? `${provider}@${folder.id}` : provider} value={mine} name={(mine.model && (model.name || mine.model)) || usualModel(status, provider)} onSave={(u) => setModel({ of: provider, ...u, name: provider === 'local' ? modelOf(status, { engine: 'local', model: u.model }) : u.name })} />}</div>} />
+        : cloud && listed && <Pick icon={GitBranch} label="Branch" showSearch value={base || main} onChange={setBase} options={(Array.isArray(branches.data) ? branches.data : main ? [main] : []).map((b) => [b.name || b, b.name || b])} />}</div>} />
+    {models && <ModelSheet engine={isPartner(provider) && !cloud && folder ? `${provider}@${folder.id}` : provider} value={mine} onClose={() => setModels(false)} onDefault={model.of === provider && (mine.model || mine.effort) ? () => setModel({}) : undefined} onSave={(u) => setModel(isCloud(provider) && u.model === normal ? {} : { of: provider, ...u, name: provider === 'local' ? modelOf(status, { engine: 'local', model: u.model }) : u.name })} />}
     {ask && (ask.repo ? <AskText title="Other repository" label="Repository" value={typed} yes="Choose" placeholder="owner/repository" autoCapitalize="none" autoCorrect="off" spellCheck={false} onClose={shut} onSave={(v) => { const r = v.replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, ''); if (!/^[\w.-]+\/[\w.-]+$/.test(r)) throw new Error('Write the repository as owner/name.'); setTyped(r); localStorage.otherRepo = r; setRepo(r); setBase(''); setAsk(null); }} />
       : <AskText title="Name your project" label="Project name" value={ask.name} yes="Start" maxLength={80} onClose={shut} onSave={(v) => { ask.done(v); setAsk(null); }} />)}</>;
 }

@@ -45,7 +45,7 @@ async function settle(keys) {
   const { all, close, now, run, update } = await import('./db.js'); const { nextOf } = await import('./watching.js'); const { nextRun } = await import('./schedule.js');
   try {
     run('DELETE FROM sessions'); if (keys) run('UPDATE api_keys SET revoked=? WHERE revoked IS NULL AND id NOT IN (SELECT value FROM json_each(?))', now(), JSON.stringify(keys));
-    run("UPDATE mailboxes SET state='{}',next=0"); run("UPDATE mail_runs SET status='stopped' WHERE status IN ('waiting','working')");
+    run("UPDATE mailboxes SET state='{}',next=0"); run("UPDATE mail_runs SET status='stopped' WHERE status IN ('waiting','working')"); run("UPDATE mail_queue SET status='stopped' WHERE status IN ('waiting','sending')");
     for (const s of all('SELECT * FROM schedules WHERE enabled=1')) { const next = nextOf(s); update('schedules', s.id, { next, enabled: next ? 1 : 0 }); }
     for (const a of all('SELECT * FROM automations')) { const t = JSON.parse(a.trigger); const next = t.kind === 'time' ? nextRun(t.rule) : 0; update('automations', a.id, { state: '{}', next, enabled: a.enabled && next !== null ? 1 : 0 }); }
   } finally { close(); }

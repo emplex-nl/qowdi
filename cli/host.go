@@ -530,7 +530,7 @@ func firstTime() (*Client, error) {
 				return nil, err
 			}
 			if a == "" {
-				return nil, errors.New("Your server shows its address in Settings, Devices.")
+				return nil, errors.New("Your server shows its address in Settings, Account.")
 			}
 			return login(a)
 		}

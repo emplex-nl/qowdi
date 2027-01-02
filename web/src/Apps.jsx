@@ -9,7 +9,7 @@ const Line = ({ text, main }) => <><pre className="block">{text}</pre><div><Btn 
 // A code for the camera that opens this place on your phone
 export function Scan({ path = '', children }) {
   const phone = useLoad('devices'); const link = phone.data?.links?.[0]; const url = link && link.url.replace(/\/$/, '') + path;
-  return <Loaded of={phone}>{() => link ? <div className="scan"><img className="qr" alt={`Code that opens ${url}`} src={`data:image/svg+xml,${encodeURIComponent(renderSVG(url, { border: 2 }))}`} /><div className="stack tight">{children || <p>Scan with the camera</p>}<p className="small"><a href={url}>{url}</a></p></div></div> : <p><a href="/settings/phone">Turn on access from your devices</a> first</p>}</Loaded>;
+  return <Loaded of={phone}>{() => link ? <div className="scan"><img className="qr" alt={`Code that opens ${url}`} src={`data:image/svg+xml,${encodeURIComponent(renderSVG(url, { border: 2 }))}`} /><div className="stack tight">{children || <p>Scan with the camera</p>}<p className="small"><a href={url}>{url}</a></p></div></div> : <p><a href="/settings/security">Turn on access from your devices</a> first</p>}</Loaded>;
 }
 // Qowdi on every device you have
 export function Apps() {

@@ -20,6 +20,7 @@ import { Automations } from './Automations.jsx';
 import { Tasks } from './Tasks.jsx';
 import { Code } from './Code.jsx';
 import { nameOf, usual } from './providers.jsx';
+import { Me } from './Avatar.jsx';
 import { Apps } from './Apps.jsx';
 import { Settings, signOut } from './Settings.jsx';
 const Welcome = lazy(() => import('./Welcome.jsx').then((m) => ({ default: m.Welcome })));
@@ -53,7 +54,7 @@ function Side({ path, drawer }) {
     <div className="scroll">
       {!coding && <><div className="label row"><span className="grow">Agents</span><IconButton icon="plus" size="small" label="New agent" href="/agent/new" /></div><ul className="plain">{me.agents.map((a) => { const l = all.filter((t) => t.agentId === a.id && t.kind !== 'code' && !t.project).sort((x, y) => y.created - x.created); const now = news.filter((x) => x.agentId === a.id && x.kind !== 'code'); const first = top(now); const to = first && (first.state !== 'working' || first.kind === 'chat') ? first : l[0]; return <li key={a.id} className={first?.state}><a className="item" href={to?.task ? `/tasks/${to.task}` : to ? `/chat/${to.id}` : `/chat/new/${a.id}`} aria-current={a.id === at ? 'page' : undefined}><Face look={a.look} size={30} state={now.some((x) => x.state === 'working') ? 'working' : 'idle'} /><span className="tx"><span className="t cut">{a.name}</span></span><Mark state={first?.state} /></a></li>; })}</ul></>}
       {!!pinned.length && <><p className="label">Pinned</p>{rows(pinned)}</>}{!!rest.length && <><p className="label">{coding ? 'Sessions' : 'Recent'}</p>{rows(rest)}</>}</div>
-    <Update /><div className="foot"><More placement="topLeft" width="var(--menu-w)" items={() => [['platform', 'API', () => go('/platform/usage')], '-', ['settings', 'Settings', () => go('/settings/models')], ['download', 'Get the app', () => go('/apps')], [theme === 'dark' ? 'sun' : 'moon', theme === 'dark' ? 'Light mode' : 'Dark mode', () => choose({ mode: theme === 'dark' ? 'light' : 'dark' })], '-', ['out', 'Sign out', signOut]]}><button type="button" className="item"><span className="initial" aria-hidden="true">{me.user.name?.[0]?.toUpperCase()}</span><span className="tx"><span className="t cut">{me.user.name}</span><span className="d cut">{nameOf(usual(me.status))}</span></span><Icon name="more" /></button></More><IconButton icon="settings" label="Settings" href="/settings/models" /></div></div>;
+    <Update /><div className="foot"><More placement="topLeft" width="var(--menu-w)" items={() => [['platform', 'API', () => go('/platform/usage')], '-', ['settings', 'Settings', () => go('/settings/models')], ['download', 'Get the app', () => go('/apps')], [theme === 'dark' ? 'sun' : 'moon', theme === 'dark' ? 'Light mode' : 'Dark mode', () => choose({ mode: theme === 'dark' ? 'light' : 'dark' })], '-', ['out', 'Sign out', signOut]]}><button type="button" className="item"><Me /><span className="tx"><span className="t cut">{me.user.name}</span><span className="d cut">{nameOf(usual(me.status))}</span></span><Icon name="more" /></button></More><IconButton icon="settings" label="Settings" href="/settings/models" /></div></div>;
 }
 
 function App() {

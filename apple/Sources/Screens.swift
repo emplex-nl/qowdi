@@ -5,19 +5,33 @@ struct Root: View {
     @State private var page = Page.shared
     @State private var changing = false
 
+    private var behind: AnyShapeStyle {
+        #if os(macOS)
+        if let c = Tint.shared.color { return AnyShapeStyle(Color(nsColor: c)) }
+        #endif
+        return AnyShapeStyle(.background)
+    }
+
     var body: some View {
         Group {
             if let a = server.address {
                 WebHost().ignoresSafeArea().onAppear { page.show(a) }.onChange(of: a) { page.show(a) }
-                    .overlay { if let t = page.trouble { Away(text: t, change: { changing = true }).background(.background) } }
+                    .overlay { if let t = page.trouble { Away(text: t, change: { changing = true }).background(behind) } }
             } else { Connect() }
         }
+        #if os(macOS)
+        .background(Tinted())
+        #endif
         .onOpenURL {
             // qowdi://open/code/… shows that session, from a link in the browser
             if $0.scheme == "qowdi", $0.host() == "open" { if $0.path().wholeMatch(of: /\/(code|chat)\/[\w-]+/) != nil { Page.shared.go($0.path()) }; return }
             if let a = Address(link: $0) { server.asked = a; changing = server.address != nil }
         }
-        .sheet(isPresented: $changing) { Connect(done: { changing = false }).frame(minWidth: 340, minHeight: 420) }
+        .sheet(isPresented: $changing) { Connect(done: { changing = false }).frame(minWidth: 340, minHeight: 420)
+            #if os(macOS)
+            .background(Tinted())
+            #endif
+        }
         #if os(iOS)
         .sheet(isPresented: Binding(get: { page.saved != nil }, set: { if !$0 { page.saved = nil } })) { if let u = page.saved { Share(url: u).presentationDetents([.medium, .large]) } }
         #endif
@@ -56,7 +70,7 @@ struct Connect: View {
                 } else if let a = stranger {
                     Section { Text(pairs(a.pin)).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                         Button("It is the same, connect") { finish(a) }; Button("Cancel", role: .cancel) { stranger = nil } }
-                        header: { Text("Is this your computer?") } footer: { Text("Compare this fingerprint with the one in Qowdi on your computer, under Settings, Your phone. If it is different, someone else may be answering.") }
+                        header: { Text("Is this your computer?") } footer: { Text("Compare this fingerprint with the one in Qowdi on your computer, under Settings, Account. If it is different, someone else may be answering.") }
                 } else {
                     Section {
                         TextField("my-mac.example.ts.net", text: $text).autocorrectionDisabled().onSubmit(send)
@@ -64,7 +78,7 @@ struct Connect: View {
                             .keyboardType(.URL).textInputAutocapitalization(.never)
                         #endif
                         Button("Connect", action: send).disabled(busy || text.isEmpty)
-                    } header: { Text("Address of your computer") } footer: { Text("Easier: open Qowdi on your computer, go to Settings, Your phone, and scan the code with the camera.") }
+                    } header: { Text("Address of your computer") } footer: { Text("Easier: open Qowdi on your computer, go to Settings, Account, and scan the code with the camera.") }
                 }
                 if busy { ProgressView("Saying hello…") }
                 if !trouble.isEmpty { Text(trouble).foregroundStyle(.red) }

@@ -119,11 +119,10 @@ export const libraryApi = {
     rememberAll(); const m = mine(c); if (active(m)) fail(409, 'This model is in use. Choose another one first.');
     const jobs = usesModel(config.uses, m.id); const agents = agentsWith(m.id);
     if (config.advanced && jobs.length) fail(409, `${WHERE[jobs[0]]} use${/s$/.test(WHERE[jobs[0]]) ? '' : 's'} this model. Choose another one there first.`);
-    if (config.advanced && agents.length) fail(409, `${agents.find((a) => a.user_id === c.user.id)?.name || 'An agent of someone else'} uses this model. Choose another one there first.`);
+    if (agents.length) fail(409, `${agents.find((a) => a.user_id === c.user.id)?.name || 'An agent of someone else'} uses this model. Choose another one there first.`);
     if (!await unload(m.kind, m.settings)) fail(409, 'This model is answering right now. Try again in a moment.');
     // Choices nobody can see while the advanced settings are off go back to the usual ones.
     if (jobs.length) saveConfig({ uses: Object.fromEntries(jobs.map((j) => [j, null])) });
-    for (const a of agents) run('UPDATE agents SET models=? WHERE id=?', JSON.stringify(Object.fromEntries(Object.entries(parse(a.models)).filter(([j]) => !a.jobs.includes(j)))), a.id);
     run("UPDATE threads SET model='' WHERE provider='local' AND model=?", m.id);
     saveConfig({ library: config.library.filter((x) => x.id !== m.id) }); clear(filesOf(m.settings)); told(); c.send(200, await library(c.user.id));
   },

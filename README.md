@@ -10,10 +10,10 @@ You chat with it, call it, let it browse, have it make pictures, give it work fo
 
 ## What it does
 
-- **Companions.** Make agents with a name, a face, a voice and a job. They remember what matters, and you can read and delete every memory.
+- **Companions.** Make agents with a name, a face, a voice and a job. They remember what matters and find it when it fits your message. You can read, change and delete every memory.
 - **Voice.** Call an agent and interrupt it when you like, or let it read an answer aloud.
 - **A browser next to the chat.** A link in any chat opens beside it, in a browser of your own: click, type, scroll and use tabs as you are used to. Agents look things up in their own browser. You can take over, for example to sign in. On a Mac they read in [Lightpanda](https://github.com/lightpanda-io/browser), a small browser that needs far less memory, and switch to Chromium when a page needs more.
-- **Pictures.** Describe one and choose the model, shape and details it offers. Change a picture with words, or brush over just one part. Extend, enlarge, crop and adjust it. Every version stays.
+- **Pictures.** Describe one and choose the model, shape and details it offers. Change a picture with words, or brush over just one part. Extend, enlarge, crop and adjust it. Every version stays. Codex can make and change pictures too, with your own ChatGPT sign-in and without an API key.
 - **Work in the background.** Mention a parcel or a price and it keeps an eye on it. Goals, reminders and daily plans too, with a notification when something needs you.
 - **Code on your Mac.** Point an agent at a project folder. It works right there, with your own shell and tools, and shows each change before it makes it.
 ![Coding with a change to approve](docs/images/code.png)
@@ -21,14 +21,14 @@ You chat with it, call it, let it browse, have it make pictures, give it work fo
 - **Code on your server.** Name a GitHub repository. The agent works on its own copy in a sandbox and ends in a pull request.
 - **A vault for each agent.** Logins, cards and keys it can use without ever seeing them. Each one works on its own site only, and paying always asks you first.
 - **Makes accounts for you.** “Make an account for me at X”: the agent opens the sign-up page, makes a strong password it never sees, confirms the address and signs in to check. A captcha or phone check is handed to you with one button. Without a mailbox it asks you for the code.
-- **Mailboxes.** Give an agent a mailbox: Gmail, iCloud, Zoho, Fastmail, Yahoo, any IMAP server, an MCP server, or an address on your own domain. It starts when mail comes in, tells you what matters and writes back when you allow it.
+- **Mailboxes.** Give an agent a mailbox: Gmail, iCloud, Zoho, Fastmail, Yahoo, any IMAP server, an MCP server, or an address on your own domain. For a domain, Qowdi can [receive and send the mail itself](docs/mail-on-your-server.md), next to the mail server you already have. It starts when mail comes in, tells you what matters and writes back when you allow it.
 - **Automations.** Coding tasks that start by themselves: at set times, on a push, a pull request, an issue, failed checks or a release.
 - **One list of sessions.** Start on the phone, go on in the terminal. Every session shows where it runs and where it was started.
 - **Projects.** Chats, files and instructions that belong together.
 - **Tasks.** Agents work on long jobs in the background, next to the chat. You see what they do, answer when they are stuck, and can stop them.
 - **Agents that work together.** They ask each other for help, hand over work, and can make a new agent when you ask for one. Each keeps its own files.
 - **You always know who needs you.** The sidebar shows who is working, who waits for you and what you have not read.
-- **Live calls, if you want them.** Choose a model that hears and speaks in one go, through OpenRouter. Without one, a call runs on your own computer.
+- **Call any agent.** It answers with its own model, also a local one, and you can talk over it. If you want, choose a model that hears and speaks in one go, through OpenRouter.
 - **Themes.** Light, dark and fifteen others, such as Tokyo Night, Catppuccin, Material and Nord.
 - **Diagrams, context and details (plugins).** Mermaid diagrams in the chat, and how full a chat is, what it read and what it took.
 - **A board (plugin).** Your own columns, and who picks up what.
@@ -74,7 +74,7 @@ With [OpenRouter](https://openrouter.ai) your messages go to the company that ru
 
 ## On your phone
 
-Open **Settings, Devices** and let your phone in. Then pick one:
+Open **Settings, Account** and let your phone in. You also set your own picture there. Then pick one:
 
 - **Quickest:** open the address shown there on your phone. It warns you once, because your computer made its own certificate. Compare the fingerprint before you accept.
 - **Best, also away from home:** install [Tailscale](https://tailscale.com) on both devices and run `tailscale serve --bg 4747`, then `qowdi host add your-computer.your-tailnet.ts.net`. Open that address on the phone and choose *Add to Home Screen*. Now it looks like an app and can send notifications.
@@ -102,6 +102,8 @@ Type `/` inside for every command, and `@` to name a file.
 Sessions on the server run on the computer that runs Qowdi, in a copy of the repository that is fenced off from your own files. To open pull requests, add a fine-grained GitHub token under **Settings, GitHub**, with write access to Contents and Pull requests. The agent never sees the token.
 
 ## With Claude, Codex or OpenCode
+
+Choose one in Settings and it answers everywhere, or choose one for a single agent. The agent keeps its own instructions, memory and tools. OpenCode gets those tools only on your server.
 
 Do you have Claude Code, Codex or OpenCode on your server, or on a computer that runs Qowdi? Then a new code session lets you choose between them, OpenRouter and your own models: first who does the work, then whether it runs on your computer or on the server. In the terminal it is `qowdi code --with codex`.
 
@@ -186,6 +188,6 @@ npm run release  # everything a release needs, in build/release
 
 [docs/how-it-works.md](docs/how-it-works.md) explains the parts. MIT licence.
 
-The themes use the palettes of Tokyo Night (Apache 2.0) and Catppuccin, Material Theme, Nord, Gruvbox, Rosé Pine, Dracula, Solarized and GitHub Primer (MIT), with some tones made darker or lighter so text stays readable.
+The themes use the palettes of Tokyo Night (Apache 2.0) and Catppuccin, Material Theme, Nord, Gruvbox, Rosé Pine, Dracula, Solarized, GitHub Primer, Everforest, Kanagawa, Atom One, Night Owl and Flexoki (MIT), with some tones made darker or lighter so text stays readable.
 
 Made by [Emplex](https://emplex.nl). Not connected to Meta, OpenAI, Anthropic, Apple or OpenRouter.

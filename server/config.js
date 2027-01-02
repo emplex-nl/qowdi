@@ -23,12 +23,13 @@ export const DEFAULTS = {
   engine: 'openrouter',     // 'local', 'openrouter' or 'venice'
   memory: 'full',           // 'full', 'balanced' (the model leaves the memory after a while without use) or 'low'
   lightBrowser: true,       // agents read pages in a small browser, and use Chromium where that falls short
-  partner: '',              // 'claude' or 'codex' answers in chats and sessions without an agent, 'claude@<id>' the one on that computer
+  partner: '',              // 'claude', 'codex' or 'opencode' answers everywhere, for agents too, 'claude@<id>' the one on that computer
   partnerOn: '',            // the name of that computer
   partnerModels: {},        // what was chosen for each, such as { claude: { model: 'opus', effort: 'high' } }
   advanced: false,          // true: every part of Qowdi can have a provider and model of its own, and so can every agent
   uses: {},                 // then these: { chat, code, agent, image, speech, transcribe }, each { engine: 'local' | 'openrouter' | 'venice' | 'claude@<id>', model, effort }; what is missing follows the settings above
-  live: {},                 // models that hear and speak in one go for calls, for each engine: { openrouter: 'maker/model', local: 'name' }; empty is the usual way: listen, think, speak
+  codeTrust: 'ask',         // what a new session may do without asking: 'ask', 'edits' or 'full'
+  live: {},                 // voice calls: { engine: '' | 'openrouter' | 'local', openrouter: 'maker/model' }. Empty: an agent on OpenRouter uses that live model, every other agent listens, thinks with its own provider and speaks
   library: [],              // the local models that are installed: { id, kind, settings }; `local` below holds the ones in use
   downloads: [],            // models that are coming in, to go on after a restart
   voiceLists: {},           // the voices of speech models that only some agents use
@@ -37,6 +38,7 @@ export const DEFAULTS = {
   welcome: false,           // the owner is still setting up
   updates: true,            // look for newer releases, when installed with `qowdi host`
   installing: [],           // what is being installed, to go on after a restart
+  mail: { port: 25, host: '', ip: '' }, // receiving mail for a domain by itself: the port, the name of this mail server, and its public address when that cannot be found out
   local: { chat: null, image: null, speech: null, transcribe: null },
   openrouter: {
     chat: 'qwen/qwen4-35b-a3b',
@@ -62,7 +64,7 @@ const write = (file, value) => { const tmp = `${file}.tmp`; writeFileSync(tmp, J
 const saved = read(FILE);
 export const config = {
   ...DEFAULTS, ...saved,
-  local: { ...DEFAULTS.local, ...saved.local },
+  mail: { ...DEFAULTS.mail, ...saved.mail }, local: { ...DEFAULTS.local, ...saved.local },
   openrouter: { ...DEFAULTS.openrouter, ...saved.openrouter },
   venice: { ...DEFAULTS.venice, ...saved.venice },
 };

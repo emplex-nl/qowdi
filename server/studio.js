@@ -4,6 +4,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import { emit } from './bus.js';
+import { codexLack, codexReady, codexState, needCodex, stopCodex } from './codexpaint.js';
 import { CLOUDS, hasKey, isCloud, listed } from './services.js';
 import { config, dir } from './config.js';
 import { all, get, id, insert, now, parse, run, update } from './db.js';
@@ -46,10 +47,11 @@ async function begin(userId, b, { agent, engineOnly } = {}) {
   const asked = b.engine ? cleanUse('image', { engine: b.engine, model: isCloud(b.engine) ? '' : b.model }) : resolve('image', { agent }); let who; let set = {}; let price = null; let ratio = 1;
   const first = sources[0] && sizeOf(await readFile(fileOf(userId, sources[0]).path).catch(() => fail(404, 'That picture is gone.'))); if (first) ratio = first[0] / first[1];
   if (isCloud(asked.engine) && !hasKey(asked.engine)) fail(503, `Add ${CLOUDS[asked.engine].a} in Settings first.`);
+  if (asked.engine === 'codex' && words) await needCodex();
   if (words) {
     who = await pick(asked.engine, isCloud(asked.engine) ? text(b.model, 160) || asked.model : asked.model, op); if (op === 'edit' && sources.length > (who.can.max || 1)) fail(400, `${who.name} takes at most ${who.can.max} ${who.can.max === 1 ? 'picture' : 'pictures'}.`);
     if (prompt.length > who.can.limit) fail(400, `${who.name} reads at most ${who.can.limit.toLocaleString('en')} characters. Make the text shorter.`);
-    set = fit(who.can, { ...b, ...(engineOnly && shapeFor(who.can, engineOnly.width, engineOnly.height)) }); if (set.width) ratio = set.width / set.height; else if (/^[\d.]+:[\d.]+$/.test(set.shape || '')) { const [x, y] = set.shape.split(':').map(Number); ratio = x / y; }
+    set = fit(who.can, { ...b, ...(engineOnly && shapeFor(who.can, engineOnly.width, engineOnly.height)) }); if (set.width) ratio = set.width / set.height; else if (/^[\d.]+:[\d.]+$/.test(set.shape || set.wish || '')) { const [x, y] = (set.shape || set.wish).split(':').map(Number); ratio = x / y; }
   } else {
     const t = (await tools())[op].find((x) => x.engine === asked.engine && (!b.model || x.model === b.model)) || fail(400, op === 'upscale' ? 'This can not make pictures larger. Choose Venice.' : 'This can not remove a background. Choose Venice or OpenRouter.'); who = { id: t.model, name: t.name };
     if (op === 'upscale') { set.scale = Number(b.scale) === 4 ? 4 : 2; price = t.price[set.scale] ?? null; if (first && first[0] * first[1] * set.scale ** 2 > t.most) fail(400, `This picture is too large to make ${set.scale} times as big.`); }
@@ -95,7 +97,7 @@ function cancel(j) { if (j.status === 'queued') { update('studio_jobs', j.id, { 
 export async function make(userId, b, { agent, signal, width = 1024, height = 1024 } = {}) {
   const jobId = await begin(userId, b, { agent, engineOnly: { width, height } }); const end = () => { const j = get('SELECT * FROM studio_jobs WHERE id=?', jobId); if (j) cancel(j); }; signal?.addEventListener('abort', end, { once: true });
   const done = new Promise((ok) => waiting.set(jobId, [ok])); pump(); if (signal?.aborted) end(); await done; signal?.removeEventListener('abort', end); const j = get('SELECT * FROM studio_jobs WHERE id=?', jobId); const r = parse(j?.results, []);
-  if (!r.length) { if (j) run('DELETE FROM studio_jobs WHERE id=?', jobId); throw Object.assign(new Error(j?.error || 'This was stopped.'), { status: { refused: 422, credit: 402, key: 503 }[j?.code] || 502 }); }
+  if (!r.length) { if (j) run('DELETE FROM studio_jobs WHERE id=?', jobId); throw Object.assign(new Error(j?.error || 'This was stopped.'), { status: { refused: 422, credit: 402, key: 503, setup: 503, limit: 429 }[j?.code] || 502 }); }
   const f = fileOf(userId, r[0]); return { id: f.id, name: f.name, mime: f.mime, size: f.size };
 }
 
@@ -106,7 +108,7 @@ export function startStudio() {
   for (const f of all("SELECT id,path FROM files WHERE source='part' AND created<?", now() - 7 * 86400_000)) { run('DELETE FROM files WHERE id=?', f.id); rm(f.path, { force: true }); }
   for (const u of all('SELECT id FROM users')) adopt(u.id); const t = thumbs(); for (const x of readdirSync(t)) if (!get('SELECT 1 x FROM files WHERE id=?', x.split('.')[0])) rm(join(t, x), { force: true }); pump();
 }
-export function stopStudio() { closing = true; for (const l of live.values()) l.stop.abort(new Error('Qowdi stops.')); }
+export function stopStudio() { closing = true; for (const l of live.values()) l.stop.abort(new Error('Qowdi stops.')); stopCodex(); }
 
 let small = 0; const line = []; const turn = async () => { while (small >= 2) await new Promise((r) => line.push(r)); small++; }; const next = () => { small--; line.shift()?.(); };
 async function thumb(f, size) {
@@ -116,11 +118,14 @@ async function thumb(f, size) {
 async function remove(userId, rows) { for (const r of rows) { const f = fileOf(userId, r.id); run('DELETE FROM studio_pictures WHERE id=? AND user_id=?', r.id, userId); if (f) { run('DELETE FROM files WHERE id=?', f.id); await rm(f.path, { force: true }); } for (const s of SIZES) await rm(join(thumbs(), `${r.id}.${s}`), { force: true }); } }
 const SIZES = [160, 480, 1280];
 
+// Who can make pictures right now
+export async function picturesBy() { return [...(config.local.image?.model ? ['local'] : []), ...['venice', 'openrouter'].filter(hasKey), ...(await codexReady() ? ['codex'] : [])]; }
+
 export const studioApi = {
   // Every provider that can make pictures here, with its models and what each of them can do
   async 'GET /api/studio/models'(c) {
-    const now = resolve('image'); const engines = await Promise.all(['venice', 'openrouter', 'local'].map(async (engine) => { const ready = engine === 'local' ? !!config.local.image?.model : hasKey(engine); if (!ready) return { engine, ready, models: [] }; try { return { engine, ready, models: await models(engine) }; } catch (e) { return { engine, ready, models: [], error: e.message }; } }));
-    const styles = hasKey('venice') ? await listed('venice', '/image/styles').catch(() => []) : []; const use = now.engine === 'local' ? now.model || config.library.find((m) => m.kind === 'image' && m.settings.model === config.local.image?.model)?.id || '' : now.model || config[now.engine].image;
+    const now = resolve('image'); const engines = await Promise.all(['venice', 'openrouter', 'codex', 'local'].map(async (engine) => { if (engine === 'codex') { const why = codexLack(await codexState()); return { engine, ready: !why, models: why ? [] : await models(engine), ...(why && { why }) }; } const ready = engine === 'local' ? !!config.local.image?.model : hasKey(engine); if (!ready) return { engine, ready, models: [] }; try { return { engine, ready, models: await models(engine) }; } catch (e) { return { engine, ready, models: [], error: e.message }; } }));
+    const styles = hasKey('venice') ? await listed('venice', '/image/styles').catch(() => []) : []; const use = now.engine === 'local' ? now.model || config.library.find((m) => m.kind === 'image' && m.settings.model === config.local.image?.model)?.id || '' : now.engine === 'codex' ? 'gpt-image' : now.model || config[now.engine].image;
     c.send(200, { engines, styles: styles.filter((s) => typeof s === 'string'), tools: await tools(), masks: canDraw(), usual: { engine: now.engine, model: use }, most: MAX });
   },
   async 'GET /api/studio/price'(c) { const model = text(c.query.get('model'), 160); if (!/^[\w.~-]+\/[\w.:~-]+$/.test(model)) fail(400, 'That is not the name of a model.'); c.send(200, { price: hasKey('openrouter') ? await openrouterPrice(model).catch(() => null) : null }); },

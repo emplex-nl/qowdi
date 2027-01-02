@@ -14,4 +14,4 @@ Your team id is at [developer.apple.com/account](https://developer.apple.com/acc
 
 **Mac:** choose the scheme *QowdiMac* and press Run. It adds a menu bar icon, notifications and shortcuts.
 
-**iPhone:** connect the phone, choose the scheme *Qowdi* and press Run. On the computer open **Settings, Your phone** and point the iPhone camera at the code. The app then trusts only the certificate of your computer. With a free Apple account you have to install the app again every 7 days.
+**iPhone:** connect the phone, choose the scheme *Qowdi* and press Run. On the computer open **Settings, Account** and point the iPhone camera at the code. The app then trusts only the certificate of your computer. With a free Apple account you have to install the app again every 7 days.

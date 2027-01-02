@@ -22,7 +22,7 @@ async function makeRoom() {
   for (let n = full.length - MOST + 1; n > 0; n--) { const o = full.filter((x) => x.idle()).sort((a, b) => a.used() - b.used())[0]; if (!o) return; await o.close(); }
 }
 export async function chrome(key, { used, idle }) {
-  if (!browserInstalled()) throw new Error('The browser is not installed yet. Install it in Settings, Models.');
+  if (!browserInstalled()) throw new Error('The browser is not installed yet. Install it in Settings, Plugins.');
   await makeRoom();
   const ctx = await chromium.launchPersistentContext(dir('profiles', key), {
     headless: true, chromiumSandbox: process.env.QOWDI_BROWSER_SANDBOX !== '0', viewport: VIEW, acceptDownloads: false, serviceWorkers: 'block',

@@ -1,15 +1,17 @@
-// A live call: one model at OpenRouter hears, thinks and speaks over one connection, instead of speech recognition, a chat model and a voice after each other.
+// Live calls go one of two ways. With any provider: your words are written down, the agent answers as in a chat, and a voice says it (talk.js in the app, with a little help at the bottom here).
+// Or one model at OpenRouter hears, thinks and speaks over one connection, instead of speech recognition, a chat model and a voice after each other.
 // The device sends its sound in small posts and reads one long answer with everything that comes back. The key, the tools and the questions for an OK stay here, and they work as in any chat.
 // https://openrouter.ai/docs/guides/overview/multimodal/realtime
 import WebSocket from 'ws';
-import { answered, hold, say, view } from './agent.js';
+import { answered, busy as answering, hold, say, stopTurn, view } from './agent.js';
 import { emit, listen } from './bus.js';
-import { useOf } from './coders.js';
 import { config, secret } from './config.js';
-import { all, get, insert, now, update } from './db.js';
+import { all, get, insert, now, parse, update } from './db.js';
 import { fail } from './fail.js';
 import { log } from './provider.js';
+import { hasKey, isCloud } from './services.js';
 import { asOpenAI, toolsFor } from './tools.js';
+import { isPartner, localModel, resolve } from './uses.js';
 
 const API = (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, ''); const LIVE = `${API.replace(/\/v1$/, '')}/alpha/realtime`;
 // Only models that can do everything a call needs: use tools, write down both sides and be interrupted. `hears` is how each one wants to be asked for what you said; only the endpoint of OpenAI itself writes that down for GPT.
@@ -18,10 +20,18 @@ const MODELS = {
   'x-ai/grok-voice': { hears: {} }, 'elevenlabs/realtime-v1-mini': { hears: {} }, 'elevenlabs/realtime-v1-max': { hears: {} },
 };
 export const liveModel = () => (secret('OPENROUTER_API_KEY') && MODELS[config.live?.openrouter] ? config.live.openrouter : '');
-const canLive = (t) => t.kind !== 'code' && useOf(t).engine === 'openrouter' && !!liveModel();
+// Sound goes to a live model only when that was chosen for every agent, or when the agent runs on OpenRouter already. Anything else never turns into it by itself.
+const engineOf = () => ['openrouter', 'local'].includes(config.live?.engine) ? config.live.engine : '';
+const wayOf = (agent, thread) => engineOf() || (liveModel() && resolve('chat', { agent, thread }).engine === 'openrouter' ? 'openrouter' : 'local');
+const ready = (job, agent) => { const use = resolve(job, { agent }); if (isPartner(use.engine)) return true; if (isCloud(use.engine)) return hasKey(use.engine); try { return !!localModel(job, use)?.model; } catch { return false; } };
+const missing = (way, agent) => way === 'openrouter' ? liveModel() ? [] : ['live'] : ['transcribe', 'speech', 'chat'].filter((job) => !ready(job, agent));
+export const liveState = () => ({ engine: engineOf(), openrouter: liveModel(), can: [...(liveModel() ? ['openrouter'] : []), ...(ready('transcribe') && ready('speech') ? ['local'] : [])] });
 export function cleanLive(b) {
-  if (!b || typeof b !== 'object' || Object.keys(b).some((k) => k !== 'openrouter')) fail(400, 'There are no live models for that.');
-  const v = String(b.openrouter || ''); if (v && !MODELS[v]) fail(400, 'This model cannot hold a live call.'); return { openrouter: v };
+  if (!b || typeof b !== 'object' || Object.keys(b).some((k) => !['engine', 'openrouter'].includes(k))) fail(400, 'There are no live models for that.');
+  const model = b.openrouter === undefined ? config.live?.openrouter || '' : String(b.openrouter || ''); if (b.openrouter && !MODELS[model]) fail(400, 'This model cannot hold a live call.');
+  // Without a model there is nothing to choose OpenRouter for, so that choice goes with it.
+  const engine = b.engine === undefined ? engineOf() === 'openrouter' && !model ? '' : engineOf() : b.engine; if (!['', 'openrouter', 'local'].includes(engine)) fail(400, 'Unknown choice.');
+  if (engine === 'openrouter' && !MODELS[model]) fail(400, 'Choose a live model first.'); return { engine, openrouter: model };
 }
 let known = { at: 0, list: [] };
 async function models() {
@@ -41,10 +51,10 @@ const WHY = { 401: 'OpenRouter did not accept the key for a live call.', 402: 'T
 const AGAIN = ['max_session_duration', 'server_restart', 'reservation_expired', 'idle_timeout']; const FATAL = [...AGAIN, 'client_frame_rejected', 'provider_unavailable', 'relay_error', 'rate_limited', 'budget_exhausted', 'access_revoked'];
 const ROUNDS = 20; const calls = new Map(); // threadId -> call
 
-async function begin({ threadId, user, language, out, hangUp }) {
+async function begin({ threadId, user, language, again: back, out, hangUp }) {
   const model = liveModel(); const about = MODELS[model]; const userId = user.id; const key = secret('OPENROUTER_API_KEY');
   let ws; let up = 0; let session = 0; let tries = 0; let over = false; let waiting = []; let last = now(); const began = now(); let limit;
-  let active = ''; let owed = false; let more = false; let talking = false; let greeted = false; let greeting = ''; let work = new AbortController(); let working = 0; const jobs = new Set();
+  let active = ''; let owed = false; let more = false; let talking = false; let greeted = !!back; let greeting = ''; let work = new AbortController(); let working = 0; const jobs = new Set();
   let answer = null; let heard = Promise.resolve(); const mine = new Set(); const words = new Map(); const items = new Map(); let replies = new Map(); const spent = { cost: 0, now: 0, input: 0, output: 0 };
   const held = hold(threadId, { stop, end() { work.abort(); giveUp('The live call was stopped.'); } }); if (!held) fail(409, 'This chat is still busy.');
   const rowsNow = () => ({ thread: get('SELECT * FROM threads WHERE id=?', threadId), agent: get('SELECT a.* FROM agents a JOIN threads t ON t.agent_id=a.id WHERE t.id=?', threadId) });
@@ -157,7 +167,7 @@ async function begin({ threadId, user, language, out, hangUp }) {
     if ((AGAIN.includes(code) || !code) && lived > 60_000 && tries++ < 5) { session++; old?.terminate(); out({ t: 'hush' }); if (answer && !working) job(finish(answer)); connect(true).catch((e) => giveUp(e.message)); return; }
     giveUp(WHY[code] || (up ? 'The live line dropped.' : 'The live model could not be reached.'));
   }
-  function giveUp(why) { if (over) return; out({ t: 'fail', message: `${why} The call goes on the usual way.` }); end(); hangUp(); }
+  function giveUp(why) { if (over) return; const spare = !missing('local', rowsNow().agent).length; out({ t: 'fail', message: spare ? `${why} The call goes on the usual way.` : why }); end(); hangUp(); }
   async function end() {
     if (over) return; over = true; clearTimeout(limit); clearInterval(pulse); clearInterval(beat); off(); calls.delete(threadId);
     if (active) send({ type: 'response.cancel' }); const late = setTimeout(() => { for (const ok of words.values()) ok(null); }, 1500);
@@ -171,7 +181,7 @@ async function begin({ threadId, user, language, out, hangUp }) {
   // Something typed in the chat during the call is part of the talk.
   const off = listen(userId, (e) => { if (e.type !== 'message' || e.threadId !== threadId || e.message.role !== 'user' || mine.has(e.message.id)) return; mine.add(e.message.id); setImmediate(() => { answer = null; greeted = true; tell({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `${e.message.content}${(e.message.files || []).map((f) => `\n(Attached "${f.name}", file id ${f.id}: open it with read_attachment.)`).join('')}` }] } }); owed = true; speak(); }); }, true);
   const call = { userId, end, heard: heardUntil, sound(bytes) { last = now(); if (up) append(bytes); } }; calls.set(threadId, call);
-  connect(false).catch((e) => { console.error('Live call:', e.message); giveUp('The live model could not be reached.'); });
+  connect(!!back).catch((e) => { console.error('Live call:', e.message); giveUp('The live model could not be reached.'); });
   return call;
 }
 
@@ -179,11 +189,23 @@ const own = (c) => get('SELECT * FROM threads WHERE id=? AND user_id=?', c.param
 const callOf = (c) => { const t = own(c); return calls.get(t.id) || fail(409, 'This call is over.'); };
 export const liveApi = {
   async 'GET /api/live/models'(c) { c.send(200, await models()); },
+  // How a call with this agent would go, and what it still needs. Asked before the microphone opens.
+  'GET /api/live/way'(c) { const a = get('SELECT * FROM agents WHERE id=? AND user_id=?', c.query.get('agent') || '', c.user.id) || fail(404, 'That does not exist any more.'); const way = wayOf(a); c.send(200, { way, missing: missing(way, a), spare: way === 'openrouter' && !missing('local', a).length }); },
   async 'POST /api/threads/:id/live'(c) {
-    const t = own(c); const b = await c.json(); if (!canLive(t)) fail(409, 'No live model is chosen for this chat.'); const { res } = c; let call;
+    const t = own(c); const b = await c.json(); if (t.kind === 'code' || wayOf(get('SELECT * FROM agents WHERE id=?', t.agent_id), t) !== 'openrouter' || !liveModel()) fail(409, 'No live model is chosen for this chat.'); const { res } = c; let call;
     const out = (o) => { if (!res.writable) return; if (res.writableLength > 8e6) { res.destroy(); return; } if (!res.headersSent) { res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); } res.write(`${JSON.stringify(o)}\n`); };
-    res.once('close', () => call?.end()); call = await begin({ threadId: t.id, user: c.user, language: String(b.language || '').replace(/[^\w-]/g, '').slice(0, 12) || 'en', out, hangUp: () => res.end() }); out({ t: 'beat' }); if (res.destroyed) call.end();
+    res.once('close', () => call?.end()); call = await begin({ threadId: t.id, user: c.user, language: String(b.language || '').replace(/[^\w-]/g, '').slice(0, 12) || 'en', again: !!b.again, out, hangUp: () => res.end() }); out({ t: 'beat' }); if (res.destroyed) call.end();
   },
   async 'POST /api/threads/:id/live/sound'(c) { const call = callOf(c); const bytes = await c.raw(1_000_000); if (bytes.length % 2) fail(400, 'This is not sound.'); call.sound(bytes); c.send(200, { ok: true }); },
   async 'POST /api/threads/:id/live/heard'(c) { const call = callOf(c); const b = await c.json(); call.heard(String(b.item || ''), Number(b.ms)); c.send(200, { ok: true }); },
+  // You talked over an answer that was read out. What you did not hear was never said: it goes from the chat, and the agent knows where you broke in.
+  async 'POST /api/threads/:id/live/cut'(c) {
+    const t = own(c); const b = await c.json(); const last = () => get("SELECT * FROM messages WHERE thread_id=? AND role='assistant' ORDER BY id DESC LIMIT 1", t.id); let left = Number(b.chars);
+    if (t.kind !== 'chat' || calls.has(t.id) || !(left >= 0) || last()?.id !== Number(b.message)) fail(409, 'This answer is not being said any more.');
+    const going = () => answering(t.id) && last().id === Number(b.message); if (going()) { stopTurn(t.id); for (let n = 0; going() && n < 200; n++) await new Promise((r) => { setTimeout(r, 25); }); if (going()) fail(409, 'This chat is still busy.'); }
+    const row = get('SELECT * FROM messages WHERE id=? AND thread_id=?', Number(b.message), t.id) || fail(404, 'That does not exist any more.'); const data = parse(row.data); let gone = false;
+    for (const s of data.steps || []) { const text = s.text || ''; if (text.length > left) { const keep = text.slice(0, left).trimEnd(); s.text = keep && `${keep}…`; gone = true; } left = Math.max(0, left - text.length); }
+    if (gone) { data.stopped = true; const content = data.steps.map((s) => s.text).filter(Boolean).join('\n\n'); update('messages', row.id, { content, data: JSON.stringify(data) }); emit(c.user.id, 'message', { threadId: t.id, message: view({ ...row, content, data }) }); }
+    c.send(200, { ok: true });
+  },
 };

@@ -422,7 +422,7 @@ func meet(address string) (*stranger, error) {
 				} else if len(leaf.DNSNames) > 0 {
 					hint = fmt.Sprintf(", such as https://%s:%s", leaf.DNSNames[0], port)
 				}
-				return nil, fmt.Errorf("Your server does not go by the name %s. Use the address shown in Qowdi, Settings, Devices%s.", u.Hostname(), hint)
+				return nil, fmt.Errorf("Your server does not go by the name %s. Use the address shown in Qowdi, Settings, Account%s.", u.Hostname(), hint)
 			}
 			if time.Now().After(leaf.NotAfter) {
 				return nil, errors.New("The certificate of this server is not valid any more.")

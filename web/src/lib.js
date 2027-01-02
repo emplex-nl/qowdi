@@ -37,7 +37,7 @@ export const paint = (change) => {
   const look = tidy({ ...store.get().look, ...change }); const theme = shown(look, sunny.matches); const skin = look[theme]; const page = document.documentElement;
   page.dataset.theme = theme; if (skin) page.dataset.skin = skin; else delete page.dataset.skin;
   // The bars of a phone and the window of the apps take the colour next to them
-  const bar = skin ? getComputedStyle(page).getPropertyValue(roomy.matches ? '--frame' : '--card').trim() : theme === 'light' ? '#ffffff' : '#000000'; for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = bar; localStorage.bar = bar;
+  const bar = skin ? getComputedStyle(page).getPropertyValue(roomy.matches ? '--frame' : '--card').trim() : theme === 'dark' ? '#000000' : roomy.matches ? '#f4f4f4' : '#ffffff'; for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = bar; localStorage.bar = bar;
   const strip = document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]'); if (strip) strip.content = theme === 'light' ? 'default' : 'black-translucent';
   if (change) { localStorage.theme = look.mode; localStorage.lightSkin = look.light; localStorage.darkSkin = look.dark; } store.set({ look, theme, skin });
 };
@@ -50,13 +50,13 @@ export const hear = (type, fn) => { if (!hears.has(type)) hears.set(type, new Se
 const spread = (e) => { for (const f of hears.get(e.type) || []) f(e); };
 export function startEvents() {
   const open = () => {
-    if (source || document.hidden) return;
+    if (source || (document.hidden && !store.get().call)) return; // a call goes on behind another tab
     source = new EventSource('/api/events');
     source.onmessage = (m) => spread(JSON.parse(m.data));
     source.onopen = () => { store.set({ online: true }); if (dropped) { dropped = false; spread({ type: 'changed', what: 'all' }); } };
     source.onerror = () => { dropped = true; store.set({ online: false }); if (source?.readyState === 2) { source = null; setTimeout(open, 3000); } };
   };
-  const visible = () => { if (document.hidden) { source?.close(); source = null; dropped = true; } else open(); };
+  const visible = () => { if (document.hidden) { if (store.get().call) return; source?.close(); source = null; dropped = true; } else open(); };
   document.addEventListener('visibilitychange', visible); open();
   const off = hear('changed', (e) => { if (['agents', 'status', 'computers', 'feed', 'seen', 'all'].includes(e.what)) loadMe().catch(() => {}); }); const asked = hear('approval', () => loadMe().catch(() => {}));
   return () => { document.removeEventListener('visibilitychange', visible); source?.close(); source = null; off(); asked(); };

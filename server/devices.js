@@ -42,7 +42,7 @@ async function call(t, op, args = {}, { signal } = {}) {
 }
 
 // The same hands for every project, wherever it is. `here` is this computer.
-export const here = (cwd) => ({ ...Object.fromEntries(Object.entries(ops).map(([k, f]) => [k, async (args = {}, more) => f(cwd, args, more)])), launch: (line, on) => launch(cwd, line, on), terminal: (size, on) => terminal(cwd, size, on), partner: async (kind, on) => startPartner(cwd, kind, on), connect: (at) => connect(at.port, at.host) });
+export const here = (cwd) => ({ ...Object.fromEntries(Object.entries(ops).map(([k, f]) => [k, async (args = {}, more) => f(cwd, args, more)])), launch: (line, on) => launch(cwd, line, on), terminal: (size, on) => terminal(cwd, size, on), partner: async (kind, on, more) => startPartner(cwd, kind, on, more), connect: (at) => connect(at.port, at.host) });
 export function there(t) {
   const plain = Object.fromEntries(Object.keys(ops).map((k) => [k, (args, more) => call(t, k, args, more)])); let home;
   return {

@@ -29,18 +29,21 @@ flowchart LR
 | Tasks: work in the background, plans, things to keep an eye on, notifications | `server/tasks.js`, `watching.js`, `schedule.js`, `push.js` |
 | Agents that work together, and agents that make agents | `server/team.js`, `agents.js` |
 | The files of an agent | `server/agentfiles.js` |
-| Live calls: one model that hears, thinks and speaks | `server/live.js`, `web/src/Live.jsx` |
+| Calls: with the agent's own model between dictation and a voice, or one live model that does it all | `server/live.js`, `web/src/talk.js`, `web/src/voice.js`, `web/src/Call.jsx`, `web/src/Live.jsx` |
 | Themes: names, colours and shape | `web/src/themes.js`, `skins.css` |
 | Board | `server/board.js` |
 | Calendar: events and reminders, told by the clock of the server without a model, at most once. Work for agents in it is an ordinary plan | `server/calendar.js`, `dates.js` |
 | The garden: one saved game per user in `kv`. A save names the version it came from, and the browser merges when another device saved in between | `server/garden.js`, `web/src/garden/` |
 | Which provider and model does each job, and the local models you have | `server/uses.js`, `choose.js`, `library.js` |
+| The tools of Qowdi for Claude, Codex and OpenCode | `server/door.js` |
+| Pictures with the Codex on this computer | `server/codexpaint.js` |
 | Who works, who needs you, and how full a chat is. That last one is an estimate from the length of the text, set by what the model counted last; Claude, Codex and OpenCode tell it themselves | `server/news.js`, `context.js` |
 | MCP servers | `server/mcp.js` |
 | Sessions on the server and pull requests | `server/cloud.js` |
 | The vault: sealing, filling in, wiping from results | `server/vault.js` |
 | Making an account: the steps, keeping what a page shows, waiting for a code, handing over to you | `server/accounts.js` |
 | Mail: looking in a mailbox, reading, sending | `server/mail.js` |
+| Mail for a domain on this server: receiving, checking who sent it, sending, the DNS records | `server/post.js` |
 | Mailboxes: which agent has which, and starting it when mail comes in | `server/mailboxes.js` |
 | Automations: asks GitHub every minute what is new | `server/automations.js` |
 | Text from PDF and Office files | `server/documents.js` |
@@ -69,7 +72,11 @@ On the board, a card that lands in a column where agents pick up cards becomes s
 
 ## Models and memory
 
+One provider answers everything, and Advanced lets you choose per part. An agent's own choice comes first, then the choice for that part, then the provider in Settings. Claude, Codex and OpenCode can be that provider too, also for agents. OpenCode on another computer can chat, but it can not use the tools of Qowdi.
+
 Local models start when they are needed and stop when they are idle, so your computer gets its memory back. A picture needs a lot of memory, so the chat model makes room for it first.
+
+With few memories, all of them go along. With many, a short profile always goes along, and the facts that fit your message come with it. When a chat is quiet, Qowdi can pick out new ones. A changed fact replaces the old one, and you can go back.
 
 A picture is a job in the database, so it goes on when you leave the page. After a restart, a job that was being made says so and waits for you to try again. It never starts by itself, because it could be paid twice.
 

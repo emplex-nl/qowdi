@@ -1,7 +1,7 @@
 import { ArrowUp, ImagePlus, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { attempt, post, wide } from '../lib.js';
-import { nameOf } from '../providers.jsx';
+import { isCloud, nameOf } from '../providers.jsx';
 import { Area, Btn, Choose, IconButton } from '../ui.jsx';
 import { Glyph, ModelButton, shapeName, Tap } from './parts.jsx';
 import { thumb } from './shared.js';
@@ -26,6 +26,6 @@ export function Create({ data, choice, op, sources, setSources, add, busy, detai
       <Choose className="slim st-wide" variant="borderless" label="How many" popupMatchSelectWidth={false} value={count} onChange={choice.many} options={[1, 2, 3, 4].map((n) => [n, `${n} ${n === 1 ? 'picture' : 'pictures'}`])} />
       <span className="grow" />{better?.was !== undefined && better.text === words ? <Btn type="button" variant="text" size="small" onClick={() => { setWords(better.was); setBetter(null); }}>Undo</Btn> : !!words.trim() && <Tap icon={Sparkles} label="Improve these words" loading={!!better?.busy} disabled={!!better?.busy} onClick={improve} />}
       <Tap icon={SlidersHorizontal} label="More details" on={details} onClick={onDetails} /><Btn main shape="circle" aria-label={op === 'edit' ? 'Change' : 'Create'} icon={<ArrowUp size={18} />} loading={sending} disabled={!words.trim() || busy || over || !now} /></div>
-  </div>{!now && <p className="muted small mid st-note">{op === 'edit' ? `None of your models can change pictures. ${data.engines.filter((e) => !e.ready && e.engine !== 'local').map((e) => nameOf(e.engine)).join(' and ') || 'Another model'} can.` : ''} <a href="/settings/models">Open settings</a></p>}</form>;
+  </div>{!now && <p className="muted small mid st-note">{op === 'edit' ? `None of your models can change pictures. ${data.engines.filter((e) => !e.ready && isCloud(e.engine)).map((e) => nameOf(e.engine)).join(' and ') || 'Another model'} can.` : ''} <a href="/settings/models">Open settings</a></p>}</form>;
 }
 export const draft = () => sessionStorage.getItem(DRAFT) || '';

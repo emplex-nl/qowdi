@@ -627,10 +627,10 @@ test('Claude and Codex answer over ACP, on the server and on another computer, a
   // The model and the thinking come from the program itself, and hold from the next question on
   const u = await fresh({}); const offer = await api('GET', 'partner/models'); assert.deepEqual([offer.model, offer.effort, offer.models.map((m) => m.id), offer.efforts.map((m) => m.id)], ['default', 'low', ['default', 'big', 'small'], ['low', 'high']]); assert.equal(offer.models[0].name, 'Default (About default)');
   await use({ partnerEffort: 'high' }); assert.equal((await use({ partnerModel: 'big' })).partnerModel, 'big'); await api('PATCH', 'settings', { partnerModel: 'huge' }, 400); await say(u, 'which'); assert.match(said(await answer(u.id)), /\[which\] big high$/);
-  await use({ partnerModel: 'small' }); assert.equal((await api('GET', 'partner/models')).effort, 'low'); await say(u, 'and now'); assert.match(said(await answer(u.id)), /\[and now\] small low$|\[and now\] small high$/);
+  await use({ partnerModel: 'small' }); assert.equal((await api('GET', 'partner/models')).effort, 'low'); await say(u, 'and now'); assert.match(said(await answer(u.id)), /and now\] small (low|high)$/);
   // Settings decide in every chat, also one that is already going: to the own model and back, each hears what was said
   assert.equal((await use({ partner: '' })).partnerModel, ''); await api('GET', 'partner/models', undefined, 404); assert.equal((await api('GET', `threads/${u.id}`)).thread.engine, ''); await say(u, 'REPLY<<mine>>'); assert.equal(said(await answer(u.id)), 'mine');
-  await use({ partner: 'claude' }); await say(u, 'back'); assert.match(said(await answer(u.id)), /^claude 1 default \[This chat started[\s\S]*mine[\s\S]*\|back\]/); assert.equal((await chat()).engine, ''); await use({ partner: 'codex' });
+  await use({ partner: 'claude' }); await say(u, 'back'); assert.match(said(await answer(u.id)), /^claude 1 default \[This chat started[\s\S]*mine[\s\S]*\|back\]/); assert.equal((await chat()).engine, 'claude'); await use({ partner: 'codex' });
   // A session on another computer: no change and no command without a yes
   rmSync(join(project, 'b.txt'), { force: true }); const c = await code({ agentId: '', trust: 'ask' }); assert.equal(c.engine, 'codex'); await say(c, 'EDIT'); const q = await question(c.id); assert.equal(q.detail.diff.after, 'new'); assert.equal(q.detail.diff.path, 'b.txt'); await api('POST', `approvals/${q.id}`, { answer: 'no' }); const no = await answer(c.id); assert.match(said(no), /Picked no/); assert.equal(lastCall(no).status, 'declined'); assert.ok(!existsSync(join(project, 'b.txt')));
   await say(c, 'RUN'); const run = await question(c.id); assert.equal(run.detail.code, 'ls -a'); await api('POST', `approvals/${run.id}`, { answer: 'once' }); const ran = await answer(c.id); assert.equal(lastCall(ran).name, 'run_command'); assert.equal(lastCall(ran).result, 'Exit code 0\na.txt'); assert.match(said(ran), /Picked yes/);
@@ -653,6 +653,16 @@ test('a code session keeps the provider you chose for it', async () => {
   const own = await code({ agentId: '', provider: 'openrouter' }); assert.deepEqual([own.engine, own.provider], ['', 'openrouter']); await say(own, 'REPLY<<mine>>'); assert.equal(said(await answer(own.id)), 'mine');
   await api('POST', 'threads', { kind: 'code', cloud: true, provider: 'rm' }, 400); await api('POST', 'threads', { kind: 'code', cloud: true, provider: 'local' }, 400); assert.equal((await api('POST', 'threads', { provider: 'codex' })).provider, 'claude');
   await use({ partner: '' }); for (const t of [c, s, own]) await api('DELETE', `threads/${t.id}`);
+});
+test('an agent on another computer reaches the tools over the line that is there', async () => {
+  const said = (m) => m.error || m.steps.map((s) => s.text).join(' '); if (!line) await lend(); const CALL = (name, args) => `CALL<<${name} ${JSON.stringify(args)}>>`;
+  for (const kind of ['claude', 'codex']) {
+    const a = await api('POST', 'agents', { name: `Far ${kind}`, models: { chat: { engine: `${kind}@mac-1`, on: 'Sams Mac' } } }); const t = await api('POST', 'threads', { agentId: a.id }); assert.equal(t.engine, `${kind}@mac-1`); await say(t, CALL('remember', { fact: `far from ${kind}` })); const m = await answer(t.id); assert.match(said(m), /Tool said/); assert.deepEqual([lastCall(m).name, lastCall(m).status], ['remember', 'done']);
+    await say(t, 'DOOR'); const door = said(await answer(t.id)); assert.match(door, /"type":"acp"/); assert.ok(!/http|Bearer/.test(door)); await say(t, 'TOOLS'); assert.match(said(await answer(t.id)), /wait_for_tool/); // nothing to come in with, on the other computer
+    await say(t, CALL('run_command', { command: 'echo here', purpose: 'x' })); await api('POST', `approvals/${(await question(t.id)).id}`, { answer: 'no' }); assert.equal(lastCall(await answer(t.id)).status, 'declined'); await api('DELETE', `agents/${a.id}`);
+  }
+  const a = await api('POST', 'agents', { name: 'Far OpenCode', models: { chat: { engine: 'opencode@mac-1' } } }); assert.match(a.use.note, /can not use the tools/); const t = await api('POST', 'threads', { agentId: a.id }); await say(t, CALL('remember', { fact: 'x' })); assert.equal(said(await answer(t.id)), 'No tools here.');
+  const g = await api('POST', 'goals', { agentId: a.id, title: 'Far', task: 'Do it' }); assert.match(said(await answer(g.threadId)), /can not use the tools of Qowdi, and work that runs by itself needs them/); await api('POST', `goals/${g.id}/stop`, {}); await api('DELETE', `agents/${a.id}`);
 });
 test('passwords can change, and guessing is limited', async () => {
   const t = await (await fetch(`${B}/api/sign-in`, { method: 'POST', headers: { 'X-Qowdi': '1' }, body: JSON.stringify({ email: 'sam@example.com', password: 'correct horse', app: true }) })).json(); assert.ok(t.token);

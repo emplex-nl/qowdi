@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { THEMES, shown, tidy } from '../web/src/themes.js';
 
 const read = (path) => readFileSync(new URL(`../web/${path}`, import.meta.url), 'utf8');
-const css = read('src/skins.css').replace(/\/\*[^]*?\*\//g, '');
+const app = read('src/app.css'); const css = read('src/skins.css').replace(/\/\*[^]*?\*\//g, '');
 // The names a rule gives a value, for the rules with exactly this selector
 const names = (selector) => Object.fromEntries(css.split('}').filter((r) => r.split('{')[0].trim() === selector).flatMap((r) => [...r.slice(r.indexOf('{') + 1).matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()])));
 const skin = (kind, id) => ({ ...names('[data-theme][data-skin]'), ...(kind === 'light' && names('[data-theme=light][data-skin]')), ...names(`[data-theme][data-skin=${id}]`) });
@@ -30,11 +30,13 @@ const light = ([r, g, b]) => [[r, .2126], [g, .7152], [b, .0722]].reduce((sum, [
 const contrast = (a, b) => { const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x); return (hi + .05) / (lo + .05); };
 const each = (check) => { for (const kind of ['light', 'dark']) for (const [id] of THEMES[kind]) if (id) { const all = skin(kind, id); check(id, (v) => colour(v.startsWith('--') ? `var(${v})` : v, all), kind); } };
 
-test('there are at least six light and six dark themes, and each has its colours', () => {
-  for (const kind of ['light', 'dark']) { assert.deepEqual(THEMES[kind][0], ['', 'Qowdi']); assert.ok(THEMES[kind].length > 6); }
+test('there are exactly 14 light and 14 dark themes, and each has its colours', () => {
+  for (const kind of ['light', 'dark']) { assert.deepEqual(THEMES[kind][0], ['', 'Qowdi']); assert.equal(THEMES[kind].length, 14, kind); assert.equal(new Set(THEMES[kind].map(([, name]) => name)).size, 14); }
   const ids = [...THEMES.light, ...THEMES.dark].map(([id]) => id).filter(Boolean); assert.equal(new Set(ids).size, ids.length);
   assert.deepEqual([...css.matchAll(/\[data-skin=([\w-]+)\] \{/g)].map((m) => m[1]).sort(), [...ids].sort());
   each((id, c, kind) => assert.equal(light(c('--card')) > .5, kind === 'light', id));
+  // The terminal has its 16 colours, and the window and the bars of a phone get a plain colour
+  each((id, c, kind) => { const own = names(`[data-theme][data-skin=${id}]`); const ansi = own['--ansi'].split(/\s+/); assert.equal(ansi.length, 16, id); for (const x of ansi) assert.match(x, /^#[\da-f]{6}$/i, id); for (const n of ['--frame', '--card']) assert.match(own[n], /^#[\da-f]{6}$/i, `${id} ${n}`); assert.equal(light(c('--frame')) > .4, kind === 'light', id); });
 });
 
 test('text is readable on every surface of every theme', () => {
@@ -48,6 +50,9 @@ test('text is readable on every surface of every theme', () => {
     }
     for (const under of [c('--card'), on(c('--surface-2'), c('--card'))]) say('the hint in a field', c('--lobe-color-text-placeholder'), under, 4.5);
     say('text on a main button', c('--card'), c('--lobe-color-bg-solid'), 4.5); say('text on a main button under the mouse', c('--card'), c('--lobe-color-bg-solid-hover'), 4.5); say('a count', c('--badge-ink'), c('--badge'), 4.5); say('selected text', c('--ink'), c('--pick'), 4.5);
+    // A diagram: its words and lines on the page, in its boxes and in a large view
+    const [, drawn] = /\.drawn, \.diagram \{([^}]*)\}/.exec(app); const pele = (n) => new RegExp(`--pele-${n}: ([^;]+);`).exec(drawn)[1];
+    for (const canvas of ['--card', '--raised']) { const d = (n) => c(pele(n).replaceAll('var(--canvas)', `var(${canvas})`)); for (const box of ['bg', 'surface', 'surface-alt']) for (const t of ['fg', 'muted', 'critical']) say(`${t} in a diagram on ${box}`, d(t), d(box), t === 'critical' ? 3 : 4.5); say('a line in a diagram', d('line'), d('bg'), 3); say('the edge of a box in a diagram', d('border'), d('bg'), 2); }
     // Code, also on the added and removed lines of a change
     const diff = names('[data-skin] diffs-container'); const code = on(c('--surface'), c('--card')); const lines = ['addition', 'deletion'].map((x) => { const [r, g, b, a] = c(diff[`--diffs-bg-${x}-override`]); return on([r, g, b, a * (kind === 'light' ? .12 : .2)], code); });
     for (const t of ['--ink', '--key', '--op', '--fn', '--num', '--str', '--type']) for (const under of [code, ...lines]) say(`${t} in code`, c(t), under, 4.5);
@@ -67,8 +72,8 @@ test('a choice that does not exist becomes Qowdi, dark', () => {
 });
 
 test('the page has its theme before anything is drawn', () => {
-  const code = read('public/paint.js'); const start = (store, sunny) => { const page = { dataset: {} }; const bar = {}; runInNewContext(code, { localStorage: store, matchMedia: () => ({ matches: sunny }), document: { documentElement: page, querySelector: () => bar } }); return [page.dataset.theme, page.dataset.skin, bar.content]; };
-  assert.deepEqual(start({}, true), ['dark', undefined, '#000000']); assert.deepEqual(start({ theme: 'light' }, false), ['light', undefined, '#ffffff']);
+  const code = read('public/paint.js'); const start = (store, sunny, wide = false) => { const page = { dataset: {} }; const bar = {}; runInNewContext(code, { localStorage: store, matchMedia: (q) => ({ matches: q.includes('light') ? sunny : wide }), document: { documentElement: page, querySelector: () => bar } }); return [page.dataset.theme, page.dataset.skin, bar.content]; };
+  assert.deepEqual(start({}, true), ['dark', undefined, '#000000']); assert.deepEqual(start({ theme: 'light' }, false), ['light', undefined, '#ffffff']); assert.deepEqual(start({ theme: 'light' }, false, true), ['light', undefined, '#f4f4f4']);
   assert.deepEqual(start({ theme: 'system', lightSkin: 'nord-light', darkSkin: 'nord', bar: '#eceff4' }, true), ['light', 'nord-light', '#eceff4']); assert.deepEqual(start({ theme: 'system', darkSkin: 'nord' }, false).slice(0, 2), ['dark', 'nord']);
   for (const page of ['index.html', 'demo.html']) { const html = read(page); assert.ok(html.indexOf('/paint.js') > 0 && html.indexOf('/paint.js') < html.indexOf('type="module"'), page); }
 });

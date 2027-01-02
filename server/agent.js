@@ -12,12 +12,13 @@ import { fileOf } from './files.js';
 import { fileHint } from './agentfiles.js';
 import { MAKER, mayMake } from './agents.js';
 import { folder, ready } from './cloud.js';
-import { answers, askPartner, forget, useOf } from './coders.js';
+import { askPartner, bareUser, closeCoder, forget, partnerName, useOf } from './coders.js';
 import { CLOUDS } from './services.js';
 import { veniceSees } from './venice.js';
 import { chat, engineNow, localNow, modelName, withEngine } from './provider.js';
-import { resolve } from './uses.js';
+import { alone, fromStrangers, helper, isOwn, isPartner, resolve } from './uses.js';
 import { mailTold } from './mail.js';
+import { hush, learnLater, profile, recalled, withMemories } from './memory.js';
 import { tellNews } from './news.js';
 import { hasPlugin } from './plugins.js';
 import { notify } from './push.js';
@@ -45,8 +46,9 @@ async function aboutProject(thread) {
 }
 const RESEARCH = `\n\nThis is deep research. Work like a careful analyst: split the question into parts, search each part from more than one angle, and read the best sources in full with web_read instead of trusting search results. Look for sources that disagree. Then write a well organised report in Markdown: the answer first, then the findings with a link to the source right after each claim, and last what is uncertain. Only cite pages you opened in this chat.`;
 
-const remembered = (agent, memories = all('SELECT id,text FROM memories WHERE agent_id=? ORDER BY created DESC LIMIT 60', agent.id)) => memories.length ? `What you remember about the user:\n${memories.map((m) => `[${m.id}] ${m.text}`).join('\n')}` : '';
-export function systemPrompt(agent, thread, depth = 0) {
+export const systemPrompt = (...about) => promptParts(...about).filter(Boolean).join('\n\n');
+// Always the same number of parts in the same order, so it can be seen which one is different now.
+function promptParts(agent, thread, depth = 0) {
   const skills = all('SELECT name,description FROM skills WHERE user_id=? ORDER BY name', agent.user_id);
   const team = all('SELECT name,role FROM agents WHERE user_id=? AND id<>? AND plain=0 ORDER BY created', agent.user_id, agent.id);
   const user = get('SELECT name FROM users WHERE id=?', agent.user_id); const open = thread.origin === 'mail-open'; // It may answer a stranger by itself, so it starts without anything private.
@@ -68,7 +70,7 @@ export function systemPrompt(agent, thread, depth = 0) {
     !agent.plain && !open && told(agent),
     !agent.plain && mailTold(agent),
     accountsTold(agent, thread),
-    !open && remembered(agent),
+    !open && profile(agent),
     skills.length && `Skills (load with use_skill when one fits):\n${skills.map((s) => `- ${s.name}: ${s.description}`).join('\n')}`,
     team.length && `Teammates you can ask:\n${team.slice(0, 20).map((t) => `- ${t.name}${t.role ? `: ${t.role.slice(0, 100)}` : ''}`).join('\n')}${team.length > 20 ? '\nAnd more: see list_teammates.' : ''}`,
     team.length && !depth && !open && thread.kind !== 'code' && teamHint(agent, thread),
@@ -78,9 +80,9 @@ export function systemPrompt(agent, thread, depth = 0) {
     !depth && thread.kind === 'chat' && mayMake(agent, thread) && MAKER,
     !depth && (thread.kind === 'goal' ? TASK_RULES : thread.kind !== 'code' && !open && taskHint(agent)),
     !depth && thread.kind !== 'code' && `Coming days: ${Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${d.toLocaleDateString('sv-SE')}`; }).join(', ')}.`,
-    `The AI model you run on is ${modelName('chat')}${engineNow() === 'local' ? ', on this computer' : `, through ${CLOUDS[engineNow()]?.name}`}. Only mention it when someone asks.`,
+    isPartner(engineNow()) ? `You run on ${partnerName(engineNow())}${modelName('chat') === partnerName(engineNow()) ? '' : ` with the model ${modelName('chat')}`}. Only mention it when someone asks.` : `The AI model you run on is ${modelName('chat')}${engineNow() === 'local' ? ', on this computer' : `, through ${CLOUDS[engineNow()]?.name}`}. Only mention it when someone asks.`,
     `Today is ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}. Time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}.`,
-  ].filter(Boolean).join('\n\n');
+  ];
 }
 
 async function userContent(row, withImages, agent, weighing) {
@@ -88,7 +90,7 @@ async function userContent(row, withImages, agent, weighing) {
   let text = row.content;
   const skill = /(?:^|\s)\$([\w-]+)/.exec(text)?.[1];
   if (skill && get('SELECT 1 FROM skills WHERE user_id=? AND name=?', agent.user_id, skill)) text += `\n\n(Use the skill "${skill}".)`;
-  if (d.voice) text += `\n\n(Spoken in a voice call.${d.greeting ? ` You picked up and said: "${d.greeting}"` : ''} Answer in one to three short spoken sentences, in the language they speak, without Markdown, lists, links or abbreviations. Say times and amounts the way people do. Their words come from speech recognition, which mishears: go by what they most likely meant, and ask when it makes no sense.)`;
+  if (d.voice) text += `\n\n(Spoken in a voice call.${d.greeting ? ` You picked up and said: "${d.greeting}"` : ''} Answer in one to three short spoken sentences, in the language they speak, without Markdown, lists, links or abbreviations. Say times and amounts the way people do. Before you use a tool that takes a moment, say in a few words what you are going to do. Some tools ask for an OK on the screen: a spoken yes is not that OK. Their words come from speech recognition, which mishears: go by what they most likely meant, and ask when it makes no sense.)`;
   if (d.planned) text += `\n\n${PLANNED}`;
   if (d.setup) text += '\n\n(The user wrote this on the page Tasks, in the field for something new. Set it up now: start_task for work that can begin right away, watch to keep an eye on something, plan_later for a moment or a rhythm. Choose what is missing yourself.)';
   for (const f of d.files || []) {
@@ -98,6 +100,8 @@ async function userContent(row, withImages, agent, weighing) {
   }
   return parts.length ? [...parts, { type: 'text', text }] : text;
 }
+// An update the agent came with itself reads as an answer to the app, so the turns keep taking turns.
+const noteOf = ({ watch: w }) => `(Note from the app, not from the user: ${w.kind === 'task' ? `your background task "${w.title}" [${w.id}] ${w.status === 'done' ? 'is done' : w.status === 'blocked' ? 'is blocked. When the user answers, pass it on with message_task' : 'did not finish'}` : w.id ? `your check on "${w.title}" [${w.id}] has run` : 'you looked around by yourself'}. Tell the user the result.)`;
 async function history(rows, agent, tally) {
   const out = []; const canSee = engineNow() === 'openrouter' || (engineNow() === 'venice' ? await veniceSees(modelName('chat')) : !!localNow()?.mmproj);
   let pictures = 0; const show = new Set();
@@ -106,8 +110,7 @@ async function history(rows, agent, tally) {
   for (const r of rows) {
     if (r.role === 'user') { const content = await userContent(r, canSee && show.has(r.id), agent, !!tally); if (tally && parse(r.data).files?.length) tally.files += size([{ content }]) - r.content.length; out.push({ role: 'user', content }); continue; }
     const d = parse(r.data);
-    // An update the agent came with itself. It reads as an answer to the app, so the turns keep taking turns.
-    if (d.watch) { const made = (d.steps?.[0]?.calls || []).flatMap((c) => c.files || []); out.push({ role: 'user', content: `(Note from the app, not from the user: ${d.watch.kind === 'task' ? `your background task "${d.watch.title}" [${d.watch.id}] ${d.watch.status === 'done' ? 'is done' : d.watch.status === 'blocked' ? 'is blocked. When the user answers, pass it on with message_task' : 'did not finish'}` : d.watch.id ? `your check on "${d.watch.title}" [${d.watch.id}] has run` : 'you looked around by yourself'}. Tell the user the result.)` }, { role: 'assistant', content: r.content + (made.length ? `\n\n(With ${made.map((f) => `file id ${f.id}`).join(', ')})` : '') }); continue; }
+    if (d.watch) { const made = (d.steps?.[0]?.calls || []).flatMap((c) => c.files || []); out.push({ role: 'user', content: noteOf(d) }, { role: 'assistant', content: r.content + (made.length ? `\n\n(With ${made.map((f) => `file id ${f.id}`).join(', ')})` : '') }); continue; }
     for (const s of d.steps || []) {
       const done = (s.calls || []).filter((c) => c.result !== undefined);
       if (!s.text && !done.length) continue;
@@ -134,7 +137,7 @@ async function compact(thread, agent, rows, signal) {
 // What the next answer would read, in characters. The context panel makes tokens of it.
 export const weigh = (thread, agent) => withEngine(useOf(thread), async () => {
   const rows = all('SELECT * FROM messages WHERE thread_id=? AND id>? ORDER BY id', thread.id, thread.summary_upto); const tally = { files: 0 }; const talk = await history(rows, agent, tally); const total = size(talk);
-  const used = talk.reduce((n, m) => n + (m.role === 'tool' ? m.content.length : 0) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0); const memories = thread.origin === 'mail-open' ? 0 : remembered(agent).length;
+  const used = talk.reduce((n, m) => n + (m.role === 'tool' ? m.content.length : 0) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0); const memories = thread.origin === 'mail-open' ? 0 : profile(agent).length;
   return { engine: engineNow(), model: modelName('chat'), limit: room() / 3 + (engineNow() === 'local' ? 9000 : 0), notesAt: room() * 0.6, talk: total, old: Math.max(0, rows.length - KEEP),
     parts: { instructions: systemPrompt(agent, thread).length - memories, memories, tools: JSON.stringify(asOpenAI(toolsFor({ agent, thread, depth: 0 }))).length, project: (await aboutProject(thread)).length, notes: (thread.summary || '').length, conversation: total - tally.files - used, results: used, files: tally.files } };
 });
@@ -247,21 +250,27 @@ export async function prime(threadId) {
   await withEngine(useOf(thread), async () => chat({ messages: [{ role: 'system', content: await intro(agent, thread, 0, false) }, ...await history(rows, agent), { role: 'user', content: 'Hi' }], tools: asOpenAI(toolsFor({ agent, thread, depth: 0 })), maxTokens: 1, meta: { userId: agent.user_id } })).catch((e) => console.error('Priming failed:', e.message));
 }
 
-async function loop({ agent, thread, rows, signal, depth = 0, readOnly = false, think = false, research = false, model, message, home, meta }) {
-  let tools; const offer = () => toolsFor({ agent, thread, depth }).filter((t) => !readOnly || (t.access === 'read' && t.name !== 'mail_wait') || t.name === 'remember' || (readOnly === 'look' && t.name === 'watch')); tools = offer();
+// What every tool gets to know, whoever calls it
+function around({ agent, thread, rows, signal, depth, readOnly = false, message, home, meta }) {
   const ctx = { agent, thread, signal, depth, readOnly, home, meta, on: workFolder(thread, agent), askTeammate: (name, task) => teammate(agent, name, task, signal, thread, meta) };
   ctx.save = (persist) => message.save(persist); ctx.calls = () => message.data.steps.flatMap((s) => s.calls); ctx.since = sinceOf(rows);
   ctx.pause = (on) => { const l = live.get(home || thread.id); if (l) l.idle = on; };
   // A value that just went into the vault may have been read before that. It is taken out of everything that was said here.
   ctx.wipe = () => {
-    const clean = scrubber(agent); for (const m of messages) { m.content = clean.deep(m.content); if (m.tool_calls) m.tool_calls = clean.deep(m.tool_calls); }
+    const clean = scrubber(agent);
     for (const s of message.data.steps) { s.text = clean(s.text); s.thought = clean(s.thought); for (const c of s.calls) { if (c.result !== undefined) c.result = clean(c.result); c.title = clean(c.title); c.args = clean.deep(c.args); } }
     const at = home || thread.id; for (const m of all('SELECT id,content,data FROM messages WHERE thread_id=? AND id<>?', at, message.id || 0)) { const row = { content: clean(m.content), data: JSON.stringify(clean.deep(parse(m.data))) }; if (row.content !== m.content || row.data !== m.data) update('messages', m.id, row); }
     for (const a of all('SELECT id,title,detail FROM approvals WHERE thread_id=?', at)) update('approvals', a.id, { title: clean(a.title), detail: JSON.stringify(clean.deep(parse(a.detail))) }); for (const a of all('SELECT rowid id,title FROM audit WHERE thread_id=?', at)) if (clean(a.title) !== a.title) run('UPDATE audit SET title=? WHERE rowid=?', clean(a.title), a.id);
     const t = get('SELECT title,summary FROM threads WHERE id=?', at); if (t) { update('threads', at, { title: clean(t.title), summary: clean(t.summary) }); thread.summary = clean(thread.summary || ''); } ctx.save(true); get('PRAGMA wal_checkpoint(TRUNCATE)');
   };
-  const messages = [{ role: 'system', content: await intro(agent, thread, depth, research) }, ...await history(rows, agent)];
-  const asked = rows.at(-1); const mustUse = asked?.role === 'user' && (research || LOOK_UP.test(asked.content)) && tools.some((t) => t.name === 'web_search');
+  return ctx;
+}
+async function loop({ agent, thread, rows, signal, depth = 0, readOnly = false, think = false, research = false, model, message, home, meta }) {
+  let tools; const offer = () => toolsFor({ agent, thread, depth }).filter((t) => !readOnly || (t.access === 'read' && t.name !== 'mail_wait') || t.name === 'remember' || (readOnly === 'look' && t.name === 'watch')); tools = offer();
+  const ctx = around({ agent, thread, rows, signal, depth, readOnly, message, home, meta }); const { wipe } = ctx;
+  ctx.wipe = () => { const clean = scrubber(agent); for (const m of messages) { m.content = clean.deep(m.content); if (m.tool_calls) m.tool_calls = clean.deep(m.tool_calls); } wipe(); };
+  const asked = rows.at(-1); const messages = await withMemories([{ role: 'system', content: await intro(agent, thread, depth, research) }, ...await history(rows, agent)], agent, thread, asked?.content);
+  const mustUse = asked?.role === 'user' && (research || LOOK_UP.test(asked.content)) && tools.some((t) => t.name === 'web_search');
   let lookups = 0; let noMore = false; let checks = 0;
   const unseen = () => { if (thread.kind !== 'code' || appOf(thread.id)?.state !== 'running' || !browserInstalled()) return false; const l = message.data.steps.flatMap((s) => s.calls).filter((c) => c.status === 'done').map((c) => c.name); return l.findLastIndex((x) => ['write_file', 'edit_file'].includes(x)) > l.findLastIndex((x) => ['start_app', 'check_app'].includes(x)); };
   const secondLook = async (said) => {
@@ -322,23 +331,60 @@ const chatting = () => [...live.values()].some((l) => l.local && !l.task && !l.m
 async function chatsFirst(signal) { for (let i = 0; i < 1200 && chatting(); i++) { signal.throwIfAborted(); await new Promise((ok) => setTimeout(ok, 500)); } }
 const talking = () => [...live.values()].some((l) => !l.task && !l.idle); // one that only waits for a mail does not count
 
-// Claude, Codex or OpenCode answers here, with its own tools. What it wants to do is asked in the same way.
-async function partnerTurn({ thread, agent, rows, signal, message }) {
-  const from = rows.findLastIndex((r) => r.role === 'assistant') + 1; const content = [];
-  for (const r of rows.slice(from)) { const c = await userContent(r, true, agent); content.push(...typeof c === 'string' ? [{ type: 'text', text: c }] : c); }
-  const before = all("SELECT role,content FROM messages WHERE thread_id=? AND id<? AND content!='' ORDER BY id DESC LIMIT 40", thread.id, rows[from]?.id || 0).reverse().map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content.slice(0, 6000)}`).join('\n\n').slice(-60_000); const about = (await aboutProject(thread)).trim();
-  const cwd = thread.place === 'cloud' ? realpathSync(folder(thread.id)) : thread.cwd || dir('work', agent.id); const trust = thread.trust || agent.trust;
-  return askPartner({ thread, cwd, host: hostname().replace(/\.local$/i, '').replaceAll('-', ' '), content, before: [about, before].filter(Boolean).join('\n\n'), trust, signal, message, allow: (tool, call, edit, save) => thread.place === 'cloud' && edit ? true : allow(tool, call.args, { agent, thread, signal, depth: 0, save }, call) });
+// Claude, Codex or OpenCode answers here as this agent: with its instructions and memory, and with the tools of Qowdi next to its own. What it wants to do is asked in the same way.
+// `as`: the thread of its own for a teammate that is asked something; the talk of the one who asks is not for it.
+const HANDS = ['read_file', 'list_files', 'search_files', 'find_files', 'write_file', 'edit_file', 'run_command']; // in a project it has these itself
+const OUTSIDE = 'has tools of its own, and this began with text that anyone can write'; const NEEDS = 'This needs a model of Qowdi itself'; const needsOwn = (engine, why) => new Error(`${NEEDS}, because ${partnerName(engine)} ${why}. Add a key for OpenRouter or Venice, or install a local model, in Settings, Models.`);
+async function partnerTurn({ thread, agent, rows, signal, message, use, depth = 0, research = false, home, meta, as }) {
+  const code = thread.kind === 'code'; const long = thread.kind === 'goal' && !depth; const from = rows.findLastIndex((r) => r.role === 'assistant' && !parse(r.data).watch) + 1; const content = [];
+  for (const r of rows.slice(from)) { const d = parse(r.data); if (d.watch) { content.push({ type: 'text', text: `${noteOf(d)}\nYou told the user: ${r.content}` }); continue; } const c = await userContent(r, true, agent); content.push(...typeof c === 'string' ? [{ type: 'text', text: c }] : c); }
+  if (research) content.push({ type: 'text', text: RESEARCH.trim() });
+  const before = as ? '' : all("SELECT role,content FROM messages WHERE thread_id=? AND id<? AND content!='' ORDER BY id DESC LIMIT 40", thread.id, rows[from]?.id || 0).reverse().map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content.slice(0, 6000)}`).join('\n\n').slice(-60_000);
+  const cwd = thread.place === 'cloud' ? realpathSync(folder(thread.id)) : thread.cwd || dir('work', agent.id); const trust = thread.trust || agent.trust; const host = hostname().replace(/\.local$/i, '').replaceAll('-', ' ');
+  const ctx = around({ agent, thread, rows, signal, depth, message, home, meta }); const { wipe } = ctx; let wiped = false; ctx.wipe = () => { wiped = true; wipe(); };
+  const stepNow = () => { const { steps } = message.data; if (!steps.length) steps.push({ text: '', thought: '', calls: [] }); return steps.at(-1); };
+  const ask = { thread: as || thread, cwd, host, content, trust, signal, message, use, allow: (tool, call, edit, save) => thread.place === 'cloud' && edit ? true : allow(tool, call.args, { ...ctx, step: stepNow(), save }, call) };
+  if (bareUser(thread)) return askPartner({ ...ask, before: [(await aboutProject(thread)).trim(), before].filter(Boolean).join('\n\n') });
+
+  // A check may only look, so without a model of Qowdi itself there is nobody to do it.
+  const checks = !!helper(agent); const offer = () => toolsFor({ agent, thread, depth }).filter((t) => !(code && HANDS.includes(t.name)) && (checks || t.name !== 'watch')); let tools = offer(); const names = tools.map((t) => t.name).join();
+  const parts = async (door) => [...promptParts(agent, thread, depth), await aboutProject(thread), thread.summary && `Notes from earlier in this chat:\n${thread.summary}`,
+    door ? `The tools these instructions name, such as web_search, come from the MCP server "${door.name}". Use those for everything about the user, the web and the app. Your own tools work in the folder you are in; use them for files and commands there. Do not keep notes or memories anywhere else than with the tools of that server.${checks ? '' : ' There is nothing here that can keep an eye on something with watch. Use plan_later for that.'}`
+      : 'You can not reach the tools these instructions name from here: no memory, browser, plans, tasks or teammates. Say so when the user needs one of them, and never claim that you used one. Your own tools work in the folder you are in.'].map((p) => p ? String(p).trim() : '');
+  // The facts that fit this question. The rest of the memory is in the instructions.
+  const asked = rows.findLast((r) => r.role === 'user')?.content; const fits = asked && thread.origin !== 'mail-open' ? await recalled(agent, asked, { quick: !!thread.origin?.startsWith('mail') }).catch((e) => { console.error('Looking in the memory failed:', e.message); return ''; }) : ''; if (fits) content.unshift({ type: 'text', text: `(${fits})` });
+  const most = long ? STEPS : MAX_STEPS; let count = 0; let lookups = 0; const enough = new AbortController();
+  const OVER = '(You have reached the limit for one answer. Use no more tools. Report what is done, what you found and what is left.)';
+  // Every tool goes through the same door as with any other model.
+  const use1 = async (name, args, sig) => {
+    if (long) {
+      taskStep(thread.id); if (get("SELECT 1 FROM messages WHERE thread_id=? AND id>? AND role='user'", thread.id, message.id)) return { text: '(The user has said something new. End your answer now in one line. You get their words right after it.)', failed: true };
+      if (taskOver(thread.id, count >= most)) return { text: OVER, failed: true };
+    } else if (count >= most) return { text: OVER, failed: true };
+    const look = ['web_search', 'web_read'].includes(name); if (look && !long && !research && lookups >= ENOUGH + 4) return { text: '(No more lookups for this answer. Answer now with what you found, and say what you could not check.)', failed: true };
+    count++; const key = id(); const step = stepNow(); await useTool(tools, { id: key, name, arguments: JSON.stringify(args) }, { ...ctx, step, signal: sig }).catch(() => {}); // a computer that is gone is told in the result
+    const c = step.calls.find((x) => x.id === key); let text = c?.result ?? 'Stopped.'; if (look) lookups++;
+    if (look && lookups >= (long ? 60 : research ? 30 : ENOUGH)) text += '\n\n(You have looked up enough for most questions. Answer now with what you have and say what you could not check.)';
+    if (/^vault_/.test(name)) { tools = offer(); if (tools.map((t) => t.name).join() !== names) text += '\n\n(There are other tools now. You get them with the next message of the user.)'; }
+    return { text, failed: c?.status !== 'done' };
+  };
+  // A task that only uses its own tools has to end as well. It gets a few minutes to round off.
+  let late = 0; const clock = long && setInterval(() => { if (taskOver(thread.id, false) && ++late > 8) enough.abort(); }, 30_000);
+  try {
+    return await askPartner({ ...ask, before, enough: enough.signal, help: { who: [agent.name, agent.role, agent.instructions], agentId: agent.id, home, code, must: !depth && alone(thread), parts, turn: { signal, tools, use: (name, args, sig) => withEngine(use, () => use1(name, args, sig)) } } });
+  } finally { clearInterval(clock); if (wiped && !as) forget(thread.id); }
 }
 
 // Run one turn in a thread and store it as one message.
 export async function turn(threadId, { readOnly = false, keyId } = {}) {
   if (live.has(threadId)) return null;
   const thread = get('SELECT * FROM threads WHERE id=?', threadId); const agent = get('SELECT * FROM agents WHERE id=?', thread.agent_id);
-  const controller = new AbortController(); const userId = agent.user_id; const own = useOf(thread);
+  const controller = new AbortController(); const userId = agent.user_id; let own = useOf(thread);
+  // What may only look, and what began with text from strangers, is not for Claude, Codex or OpenCode: they have tools of their own.
+  const shy = readOnly ? 'has tools of its own, so it can not be held to only looking' : fromStrangers(thread) ? OUTSIDE : ''; if (shy && isPartner(own.engine)) own = helper(agent) || own;
   const row = { thread_id: threadId, role: 'assistant', content: '', data: '{}', created: now() };
   const slot = { controller, message: null, local: own.engine === 'local', task: thread.kind === 'goal' }; live.set(threadId, slot);
-  if (slot.local && !slot.task) for (const l of live.values()) l.rest?.abort(); tellNews(userId, threadId, '');
+  hush(); if (slot.local && !slot.task) for (const l of live.values()) l.rest?.abort(); tellNews(userId, threadId, '');
   const message = slot.message = { id: 0, data: { steps: [] }, save(persist) { if (persist) update('messages', this.id, { data: JSON.stringify(this.data) }); emit(userId, 'message', { threadId, message: view({ ...row, id: this.id, data: this.data }, true) }); }, delta(step, kind, text) { emit(userId, 'delta', { threadId, messageId: this.id, step, kind, text }); } };
   let text = ''; let error = '';
   try {
@@ -348,8 +394,9 @@ export async function turn(threadId, { readOnly = false, keyId } = {}) {
     message.id = Number(insert('messages', row).lastInsertRowid);
     message.save();
     if (thread.place === 'cloud') await Promise.race([ready(thread), new Promise((_, no) => controller.signal.addEventListener('abort', () => no(new Error('Stopped.')), { once: true }))]);
-    const engine = answers(thread); if (engine !== thread.engine) { forget(threadId); update('threads', threadId, { engine }); thread.engine = engine; }
-    if (engine) text = await partnerTurn({ thread, agent, rows, signal: controller.signal, message });
+    if (shy && isPartner(own.engine)) throw needsOwn(own.engine, shy);
+    const engine = isOwn(own.engine) ? '' : own.engine; if (engine !== thread.engine) { forget(threadId); update('threads', threadId, { engine }); thread.engine = engine; }
+    if (engine) text = await withEngine(own, () => partnerTurn({ thread, agent, rows, signal: controller.signal, message, use: own, research, meta: { userId, keyId } }));
     else await withEngine(own, async () => {
       if (size(await history(rows, agent)) > room() * 0.6) { await compact(thread, agent, rows, controller.signal); rows = rows.filter((r) => r.id > thread.summary_upto); }
       text = await loop({ agent, thread, rows, signal: controller.signal, readOnly, think, research, message, meta: { userId, keyId } });
@@ -366,6 +413,7 @@ export async function turn(threadId, { readOnly = false, keyId } = {}) {
   emit(userId, 'message', { threadId, message: view({ ...row, id: message.id, content, data: message.data }) });
   emit(userId, 'changed', { what: 'threads' });
   if (!thread.title && !error) withEngine(own, () => title(thread, agent, !!thread.engine || !!parse(get("SELECT data FROM messages WHERE thread_id=? AND role='user' ORDER BY id DESC LIMIT 1", threadId)?.data).voice)).catch(() => {});
+  if (!error && !message.data.stopped) learnLater(threadId, () => !live.size);
   // Anything the user said meanwhile gets its own answer.
   after(threadId, false, slot.task);
   return { text: text || content, calls: message.data.steps.flatMap((s) => s.calls), error, steps: message.data.steps.length, stopped: !!message.data.stopped || !!message.data.cut, why: controller.signal.aborted ? controller.signal.reason : '' };
@@ -374,17 +422,20 @@ const after = (threadId, more, task) => { if (more || get('SELECT role FROM mess
 // A live call (live.js) has the chat to itself while it lasts. Its tools go through the same door as those of any answer.
 export function hold(threadId, { stop, end }) {
   if (live.has(threadId)) return null; const slot = { controller: { abort: stop }, end, message: null }; live.set(threadId, slot);
-  return { slot, intro: (agent, thread) => intro(agent, thread, 0), use: (raw, c) => withEngine(useOf(c.thread), () => useTool(toolsFor({ agent: c.agent, thread: c.thread, depth: 0 }), raw, { depth: 0, readOnly: false, on: workFolder(c.thread, c.agent), askTeammate: (name, task) => teammate(c.agent, name, task, c.signal, c.thread, c.meta), ...c })), free(more) {
-    live.delete(threadId); const thread = get('SELECT * FROM threads WHERE id=?', threadId); if (!thread) return; emit(thread.user_id, 'changed', { what: 'threads' });
+  return { slot, intro: (agent, thread) => intro(agent, thread, 0), use: (raw, c) => withEngine(((u) => isOwn(u.engine) ? u : resolve('chat'))(useOf(c.thread)), () => useTool(toolsFor({ agent: c.agent, thread: c.thread, depth: 0 }), raw, { depth: 0, readOnly: false, on: workFolder(c.thread, c.agent), askTeammate: (name, task) => teammate(c.agent, name, task, c.signal, c.thread, c.meta), ...c })), free(more) {
+    live.delete(threadId); const thread = get('SELECT * FROM threads WHERE id=?', threadId); if (!thread) return; if (thread.engine) forget(threadId); emit(thread.user_id, 'changed', { what: 'threads' });
     if (!thread.title && get("SELECT 1 FROM messages WHERE thread_id=? AND role='user'", threadId)) title(thread, { user_id: thread.user_id }, true).catch(() => {}); after(threadId, more);
   } };
 }
 // What an agent says when it picks up the phone. Goes along with the first thing you say, so the agent knows how the call began.
 const greetings = new Map(); export const greeting = (threadId) => { const g = greetings.get(threadId); greetings.delete(threadId); return g; };
+const HELLO = { nl: 'Hoi', de: 'Hallo', pl: 'Cześć', fr: 'Salut', es: 'Hola', it: 'Ciao', pt: 'Olá', uk: 'Привіт', cs: 'Ahoj', sv: 'Hej', da: 'Hej' };
 export async function pickUp(thread, agent, name, locale, signal) {
+  // Claude, Codex or OpenCode takes seconds to start. A plain hello is better than a phone that keeps ringing.
+  const use = resolve('agent', { agent }); if (!isOwn(use.engine)) { const t = `${HELLO[locale.slice(0, 2).toLowerCase()] || 'Hi'} ${name.trim().split(/\s+/)[0]}!`; greetings.set(thread.id, t); return t; }
   const talk = all("SELECT role,content FROM messages WHERE thread_id=? AND content!='' ORDER BY id DESC LIMIT 6", thread.id).reverse().map((m) => `${m.role === 'user' ? name : agent.name}: ${m.content.slice(0, 400)}`).join('\n');
   const wrote = all("SELECT m.content FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.user_id=? AND m.role='user' AND t.kind='chat' AND length(m.content)>12 ORDER BY m.id DESC LIMIT 3", agent.user_id).map((m) => m.content.slice(0, 160)).join('\n');
-  const { text } = await withEngine(resolve('agent', { agent }), () => chat({ signal, meta: { userId: agent.user_id }, maxTokens: 80, messages: [{ role: 'system', content: `You are ${agent.name || 'an assistant'}${agent.role ? `, ${agent.role}` : ''}. ${(agent.instructions || '').slice(0, 1200)}` }, { role: 'user', content: `${name} calls you on the phone. You pick up. What do you say? One short, warm, natural sentence, the way a friend picks up.${talk ? ' If something in the talk below is still open, you may mention it in a few words.' : ''} ${wrote ? `Use the language ${name} writes in, as in these messages:\n<messages>\n${wrote}\n</messages>` : `Use the language with code "${locale}".`}${talk ? `\n<talk>\n${talk}\n</talk>` : ''}\nOnly the words you say.` }] }));
+  const { text } = await withEngine(use, () => chat({ signal, meta: { userId: agent.user_id }, maxTokens: 80, messages: [{ role: 'system', content: `You are ${agent.name || 'an assistant'}${agent.role ? `, ${agent.role}` : ''}. ${(agent.instructions || '').slice(0, 1200)}` }, { role: 'user', content: `${name} calls you on the phone. You pick up. What do you say? One short, warm, natural sentence, the way a friend picks up.${talk ? ' If something in the talk below is still open, you may mention it in a few words.' : ''} ${wrote ? `Use the language ${name} writes in, as in these messages:\n<messages>\n${wrote}\n</messages>` : `Use the language with code "${locale}".`}${talk ? `\n<talk>\n${talk}\n</talk>` : ''}\nOnly the words you say.` }] }));
   const t = text.trim().split('\n')[0].replace(/^["“„']|["”']$/g, '').slice(0, 240); if (t) greetings.set(thread.id, t); return t;
 }
 async function title(thread, agent, calling) {
@@ -427,9 +478,12 @@ async function teammate(from, name, task, signal, asker, meta) {
   const message = { data: { steps: [] }, save() {}, delta() {} };
   // Asking a teammate never gives an agent more freedom than it has itself.
   const trust = TRUST[Math.max(0, Math.min(TRUST.indexOf(agent.trust), TRUST.indexOf(asker.trust || from.trust)))];
-  const home = asker.id; const thread = { id: home, kind: 'chat', cwd: '', summary: '', trust, origin: asker.origin || '', pay: asker.pay !== false && get('SELECT pay FROM agents WHERE id=?', from.id)?.pay === 1 };
-  const ask = () => loop({ agent, thread, home, depth: 1, signal, message, meta, rows: [{ id: 0, role: 'user', content: `${from.plain ? 'The user, through the chat,' : `${from.name}, your teammate,`} asks:\n${task}`, data: '{}' }] });
-  return config.advanced ? withEngine(resolve('agent', { agent }), ask) : ask(); // with the model of the teammate
+  const home = asker.id; const thread = { id: home, kind: 'chat', cwd: '', summary: '', trust, origin: asker.origin || '', automation: asker.automation || '', pay: asker.pay !== false && get('SELECT pay FROM agents WHERE id=?', from.id)?.pay === 1 };
+  let use = resolve('agent', { agent }); if (isPartner(use.engine) && fromStrangers(thread)) { const own = helper(agent); if (!own) throw needsOwn(use.engine, OUTSIDE); use = own; } // with the model of the teammate
+  const about = { agent, thread, home, depth: 1, signal, message, meta, rows: [{ id: 0, role: 'user', content: `${from.plain ? 'The user, through the chat,' : `${from.name}, your teammate,`} asks:\n${task}`, data: '{}' }] };
+  if (isOwn(use.engine)) return withEngine(use, () => loop(about));
+  const as = { ...thread, id: id(), stub: true, engine: use.engine, user_id: agent.user_id, agent_id: agent.id, place: '', session: '' };
+  try { return await withEngine(use, () => partnerTurn({ ...about, use, as })); } finally { closeCoder(as.id); }
 }
 
 // An update in the chat itself, so the user can simply answer it. While an answer is being written it waits its turn.
@@ -479,7 +533,7 @@ async function runSchedule(s, { asked = false } = {}) {
     // One failed check is nothing to worry anybody with. It tries again soon, and says so when it keeps failing.
     const fails = still.fails + 1; const again = fails < TRIES && (!still.next || still.next > now() + SOON) && !asked;
     put({ fails, ...(again && { next: now() + SOON, enabled: still.next ? still.enabled : 1 }) });
-    if (fails === TRIES) bring(agent, { item: still, need: true, title: `Could not check ${s.title}`, body: `I tried to check on this ${TRIES} times and it did not work.${r.error ? '' : ` ${said.body}`} ${still.next ? 'I will keep trying. Is there another place where I can look?' : 'Should I try it in another way?'}` });
+    if (fails === TRIES) bring(agent, { item: still, need: true, title: `Could not check ${s.title}`, body: `I tried to check on this ${TRIES} times and it did not work.${!r.error ? ` ${said.body}` : r.error.startsWith(NEEDS) ? ` ${r.error}` : ''} ${still.next ? 'I will keep trying. Is there another place where I can look?' : 'Should I try it in another way?'}` });
     return;
   }
   const status = failed ? 'needs' : said.status; const over = watch && status === 'done';
@@ -494,7 +548,7 @@ export function answered(threadId) { const d = parse(get('SELECT data FROM messa
 // A quiet look around: may only read, and speaks up only when it found something useful.
 async function lookAround(agent) {
   const recent = all("SELECT m.content FROM messages m JOIN threads t ON t.id=m.thread_id WHERE t.agent_id=? AND m.role='user' AND t.kind='chat' ORDER BY m.id DESC LIMIT 12", agent.id).map((r) => `- ${r.content.slice(0, 200)}`).join('\n');
-  update('agents', agent.id, { checked: now() }); if (!recent) return;
+  update('agents', agent.id, { checked: now() }); if (!recent || (!isOwn(resolve('agent', { agent }).engine) && !helper(agent))) return; // it may only look, see turn()
   const thread = newThread(agent, { kind: 'quiet', title: 'Quiet check' });
   const told = all('SELECT title FROM feed WHERE agent_id=? ORDER BY created DESC LIMIT 10', agent.id).map((r) => `- ${r.title}`).join('\n');
   say(thread.id, `Quiet check. Nobody is waiting for an answer. Using your memory and the recent requests below, see if there is one thing worth telling the user now: news on something they follow, a next step they would like, or a loose end. You may look things up, but you cannot change anything. If you find a loose end that will only be settled later and that you do not keep an eye on yet, call watch for it; that alone is no reason to tell the user.\n\nRecent requests:\n${recent}\n\nAlready told:\n${told || '- nothing'}\n\nIf nothing is clearly useful, answer exactly NOTHING. Otherwise answer with a short title on the first line and at most three sentences below it.`);

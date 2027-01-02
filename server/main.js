@@ -1,6 +1,7 @@
 // Starts everything and stops it cleanly.
 import { startClock, stopAllTurns, stopClock } from './agent.js';
 import { startMail, stopMail } from './mailboxes.js';
+import { startPost, stopPost } from './post.js';
 import { startAutomations, stopAutomations } from './automations.js';
 import { cleanApps, stopApps } from './apps.js';
 import { closeTerminals } from './terminal.js';
@@ -28,12 +29,12 @@ export async function up() {
   take(); cleanOrphans(); cleanApps();
   const server = await serve(); provide(serveLan);
   if (config.lan) await openDoor();
-  startClock(); startAutomations(); startMail(); follow(); warm(); goOn(() => { emitAll('changed', { what: 'status' }); resumeDownloads(); }); resumeDownloads(); learnVoices(); startStudio();
+  startClock(); startAutomations(); startMail(); startPost(); follow(); warm(); goOn(() => { emitAll('changed', { what: 'status' }); resumeDownloads(); }); resumeDownloads(); learnVoices(); startStudio();
   console.log(`Qowdi is running with ${CLOUDS[config.engine]?.name || 'local models'}.\n\n  On this computer   http://localhost:${config.port}`);
   const { on, links, fingerprint } = door();
   if (on) console.log(`${links.map((l) => `  On your phone      ${l.url}\n`).join('')}\n  Certificate fingerprint, to compare on your phone:\n  ${fingerprint}`);
   let ending = false;
-  const end = async (again) => { if (ending) process.exit(1); ending = true; stopClock(); stopAutomations(); stopMail(); stopStudio(); stopAllTurns('ending'); closeTerminals(); const lastApps = stopApps(); closeCoders(); stopPartners(); closeDevices(); server.close(); server.closeAllConnections(); closeDoor(); await Promise.race([Promise.allSettled([stopAll(), closeAll()]), new Promise((r) => setTimeout(r, 9000))]); if (lastApps) await new Promise((r) => setTimeout(r, 1700));
+  const end = async (again) => { if (ending) process.exit(1); ending = true; stopClock(); stopAutomations(); stopMail(); stopPost(); stopStudio(); stopAllTurns('ending'); closeTerminals(); const lastApps = stopApps(); closeCoders(); stopPartners(); closeDevices(); server.close(); server.closeAllConnections(); closeDoor(); await Promise.race([Promise.allSettled([stopAll(), closeAll()]), new Promise((r) => setTimeout(r, 9000))]); if (lastApps) await new Promise((r) => setTimeout(r, 1700));
     if (again !== true) process.exit(0);
     // The Mac or Linux itself starts us again when it looks after us. In a terminal this process makes room for a new one.
     if (process.env.XPC_SERVICE_NAME === 'nl.emplex.qowdi' || process.env.INVOCATION_ID) process.exit(75);

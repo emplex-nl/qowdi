@@ -13,7 +13,7 @@ import { emit, emitAll, listen } from './bus.js';
 import { branches, cleanTask, cloudDiff, folder, github, packed, publish, pullRequest, ready, removeSandbox, repos } from './cloud.js';
 import { hasKey, isCloud, needKey } from './services.js';
 import { checkVenice, veniceApi, veniceVoices, voiceKey } from './venice.js';
-import { make, studioApi } from './studio.js';
+import { make, picturesBy, studioApi } from './studio.js';
 import { closeTerminal, typeIn, watchTerminal } from './terminal.js';
 import * as apps from './apps.js';
 import * as automations from './automations.js';
@@ -23,10 +23,11 @@ import { all, get, id, insert, now, parse, run, update, plainOf } from './db.js'
 import { canShrink, engineState, freeMemory, stopAll, warm, warmCall } from './engine.js';
 import { computers, folderOn, hands, online, reach } from './devices.js';
 import { closeCoder, forget, partnerModels, partners } from './coders.js';
-import { agentModels, changeModel, chooseApi, choicesView, learnVoices, sessionModel, sessionView, usesFrom } from './choose.js';
+import { agentModels, agentUse, changeModel, chooseApi, choicesView, learnVoices, sessionModel, sessionView, usesFrom } from './choose.js';
 import { downloading, libraryApi, resumeDownloads } from './library.js';
 import { modelsOf } from './uses.js';
 import { fileOf, saveFile } from './files.js';
+import { avatarApi, avatarOf } from './avatar.js';
 import { commitOf, gitOf } from './git.js';
 import { fail } from './fail.js';
 import { command, install, phoneApp, terminalCommand } from './install.js';
@@ -37,9 +38,11 @@ import { platform, platformApi } from './platform.js';
 import { image, loadVoices, modelName, speech, transcribe, voices } from './provider.js';
 import { begin, halt, offer } from './setup.js';
 import { vapid } from './push.js';
-import { cleanLive, liveApi, liveModel } from './live.js';
+import { cleanLive, liveApi, liveState } from './live.js';
 import { dropTask, startTask, stopThread, taskApi, taskView, wake } from './tasks.js';
 import { contextApi } from './context.js';
+import { doorApi } from './door.js';
+import { memoryApi } from './memory.js';
 import { newsApi } from './news.js';
 import { gardenApi } from './garden.js';
 import { pluginApi, pluginsOf } from './plugins.js';
@@ -47,6 +50,7 @@ import { calendarApi } from './calendar.js';
 import { closeRoom, tabsApi } from './tabs.js';
 import * as vault from './vault.js';
 import * as mailboxes from './mailboxes.js';
+import { check as checkRecords, isHere, postApi } from './post.js';
 import { restart, terminalFor, updates } from './updates.js';
 
 const text = (v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -56,7 +60,7 @@ const atHome = (c) => c.home;
 const https = (c) => c.secure;
 const previews = new Map();
 
-const agentView = (a) => ({ id: a.id, name: a.name, role: a.role, instructions: a.instructions, look: cleanLook(parse(a.look)), voice: a.voice, trust: a.trust, pay: !!a.pay, proactive: !!a.proactive, madeBy: madeBy(a), models: modelsOf(a), ...(a.plain && { plain: true }) });
+const agentView = (a) => ({ id: a.id, name: a.name, role: a.role, instructions: a.instructions, look: cleanLook(parse(a.look)), voice: a.voice, trust: a.trust, pay: !!a.pay, proactive: !!a.proactive, madeBy: madeBy(a), models: modelsOf(a), use: agentUse(a), ...(a.plain && { plain: true }) });
 // Without an agent: a plain chat, session, goal or schedule
 const agentFor = (c, b) => b.agentId ? own('agents', c, text(b.agentId)) : plainOf(c.user.id);
 const realAgent = (c) => { const a = own('agents', c); if (a.plain) fail(404, 'That agent does not exist.'); return a; };
@@ -96,14 +100,14 @@ function projectPath(path) {
 async function status(userId) {
   const disk = await statfs(HOME); const others = partners(userId);
   return {
-    engine: config.engine, memory: config.memory, shrinks: canShrink(), partner: config.partner, partnerOn: config.partnerOn, partnerModel: config.partnerModels[config.partner.split('@')[0]]?.model || '', plugins: pluginsOf(userId), partners: others, state: engineState(), hasKey: hasKey('openrouter'), hasVenice: hasKey('venice'), live: { openrouter: liveModel() }, github: !!secret('GITHUB_TOKEN'), host, browser: browser.browserInstalled(), mac: process.platform === 'darwin',
+    engine: config.engine, codeTrust: config.codeTrust, memory: config.memory, shrinks: canShrink(), partner: config.partner, partnerOn: config.partnerOn, partnerModel: config.partnerModels[config.partner.split('@')[0]]?.model || '', plugins: pluginsOf(userId), partners: others, pictures: await picturesBy(), state: engineState(), hasKey: hasKey('openrouter'), hasVenice: hasKey('venice'), live: liveState(), github: !!secret('GITHUB_TOKEN'), host, browser: browser.browserInstalled(), mac: process.platform === 'darwin',
     models: { local: Object.fromEntries(Object.entries(config.local).map(([k, v]) => [k, v ? { name: v.name } : null])), openrouter: { ...config.openrouter, voices: undefined, voicesOf: undefined }, venice: config.venice },
     ...choicesView(), voices: voices(), welcome: !!config.welcome, lan: config.lan, freeGB: Math.round(disk.bavail * disk.bsize / 1e9), memoryGB: Math.round(totalmem() / 1024 ** 3),
   };
 }
 
 export const open = {
-  ...install,
+  ...install, ...doorApi,
   'POST /api/mail/in/:token': mailboxes.receive,
   'GET /api/hello': (c) => c.send(200, { name: 'qowdi', ready: hasUser(), setup: !hasUser() && atHome(c) }),
   async 'POST /api/setup'(c) {
@@ -120,7 +124,7 @@ export const open = {
 // A theme is a short name of our own. The app decides which ones exist, so an older server never loses a newer one.
 const lookOf = ({ mode, light, dark }) => { if (!['light', 'dark', 'system'].includes(mode) || ![light, dark].every((x) => typeof x === 'string' && /^[a-z-]{0,40}$/.test(x))) fail(400, 'This theme does not exist.'); return { mode, light, dark }; };
 export const api = {
-  ...pluginApi, ...chooseApi, ...libraryApi, ...veniceApi, ...studioApi, ...calendarApi, ...liveApi,
+  ...pluginApi, ...memoryApi, ...chooseApi, ...libraryApi, ...veniceApi, ...studioApi, ...calendarApi, ...liveApi, ...postApi, ...avatarApi,
   ...taskApi,
   ...filesApi,
   ...boardApi,
@@ -129,7 +133,7 @@ export const api = {
   ...contextApi,
   ...tabsApi, ...gardenApi,
   'POST /api/sign-out'(c) { run('DELETE FROM sessions WHERE hash=?', c.user.hash); setCookie(c, ''); c.send(200, { ok: true }); },
-  async 'GET /api/me'(c) { c.send(200, { user: { name: c.user.name, email: c.user.email, look: parse(get('SELECT look FROM users WHERE id=?', c.user.id).look, null) }, agents: all('SELECT * FROM agents WHERE user_id=? AND plain=0 ORDER BY created', c.user.id).map(agentView), plain: agentView(plainOf(c.user.id)), status: await status(c.user.id), unseen: get('SELECT COUNT(*) n FROM feed WHERE user_id=? AND seen=0', c.user.id).n, needs: needs(c.user.id) }); },
+  async 'GET /api/me'(c) { c.send(200, { user: { name: c.user.name, email: c.user.email, avatar: avatarOf(c.user.id), look: parse(get('SELECT look FROM users WHERE id=?', c.user.id).look, null) }, agents: all('SELECT * FROM agents WHERE user_id=? AND plain=0 ORDER BY created', c.user.id).map(agentView), plain: agentView(plainOf(c.user.id)), status: await status(c.user.id), unseen: get('SELECT COUNT(*) n FROM feed WHERE user_id=? AND seen=0', c.user.id).n, needs: needs(c.user.id) }); },
   async 'POST /api/password'(c) {
     const b = await c.json(); await signIn(c.user.email, b.current, 'home'); const { checkPassword, hashPassword } = await import('./auth.js'); checkPassword(b.next);
     update('users', c.user.id, { pw: await hashPassword(b.next) }); run('DELETE FROM sessions WHERE user_id=? AND hash<>?', c.user.id, c.user.hash); c.send(200, { ok: true });
@@ -150,9 +154,6 @@ export const api = {
   async 'POST /api/agents'(c) { const b = await c.json(); c.send(200, agentView(createAgent(c.user.id, b, b.models ? { models: agentModels(c.user.id, b.models) } : {}))); },
   async 'PATCH /api/agents/:id'(c) { const a = realAgent(c); const b = await c.json(); update('agents', c.params.id, { ...agentFields(b, true), ...(b.models && { models: agentModels(c.user.id, b.models, a) }) }); if (b.models) learnVoices(); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, agentView(own('agents', c))); },
   async 'DELETE /api/agents/:id'(c) { const a = realAgent(c); const mine = all('SELECT id,place FROM threads WHERE agent_id=?', a.id); for (const t of mine) { stopThread(t.id); apps.stop(t.id); closeTerminal(t.id); } await browser.closeBrowser(a.id); await dropFiles(a); dropMate(a); dropWorker(a); closeRoom(c.user.id, a.id); run('DELETE FROM agents WHERE id=?', a.id); await rm(join(HOME, 'profiles', a.id), { recursive: true, force: true }); for (const t of mine) if (t.place === 'cloud') await removeSandbox(t.id); emit(c.user.id, 'changed', { what: 'agents' }); c.send(200, { ok: true }); },
-  'GET /api/agents/:id/memories': (c) => { own('agents', c); c.send(200, all('SELECT id,text,created FROM memories WHERE agent_id=? ORDER BY created DESC', c.params.id)); },
-  async 'POST /api/agents/:id/memories'(c) { own('agents', c); const t = text((await c.json()).text, 500); if (!t) fail(400, 'Write something to remember.'); insert('memories', { id: id(), user_id: c.user.id, agent_id: c.params.id, text: t, created: now() }); c.send(200, { ok: true }); },
-  'DELETE /api/memories/:id'(c) { own('memories', c); run('DELETE FROM memories WHERE id=?', c.params.id); c.send(200, { ok: true }); },
 
   // Chats
   // One conversation per agent: its chats in order, a few at a time, from just before one chat back to another
@@ -167,7 +168,7 @@ export const api = {
     c.send(200, { latest: list[0]?.id || '', more: to < list.length, chats: list.slice(from, to).reverse().map((t) => ({ thread: threadView(t), messages: agentLoop.messagesOf(t.id), approvals: waiting(t) })) });
   },
   'GET /api/threads'(c) { const kind = c.query.get('kind') || 'chat'; const agent = c.query.get('agent'); c.send(200, all(`SELECT * FROM threads WHERE user_id=? AND automation='' AND ${kind === 'all' ? "kind IN ('chat','code')" : 'kind=?'} ${agent ? 'AND agent_id=?' : ''} ORDER BY pinned<>'' DESC,updated DESC LIMIT 300`, c.user.id, ...(kind === 'all' ? [] : [kind]), ...(agent ? [agent] : [])).map(threadView)); },
-  async 'POST /api/threads'(c) { const b = await c.json(); const a = agentFor(c, b); const code = b.kind === 'code'; const cloud = code && b.cloud ? cleanTask(b) : undefined; const on = code && !cloud ? await folderOn(c.user.id, text(b.deviceId, 60), typeof b.cwd === 'string' ? b.cwd : '') : undefined; const provider = code ? providerFor(c, text(b.provider, 20), on?.device_id || '') : ''; c.send(200, threadView(agentLoop.newThread(a, { provider, ...(code && sessionModel(provider, b)), kind: code ? 'code' : 'chat', title: text(b.title, 80), ...from(c), ...(on && { device: on.device }), cloud, on, project: !code && b.project ? own('projects', c, text(b.project)).id : '', cwd: on?.cwd || '', trust: code && TRUST.includes(b.trust) ? b.trust : '' }))); },
+  async 'POST /api/threads'(c) { const b = await c.json(); const a = agentFor(c, b); const code = b.kind === 'code'; const cloud = code && b.cloud ? cleanTask(b) : undefined; const on = code && !cloud ? await folderOn(c.user.id, text(b.deviceId, 60), typeof b.cwd === 'string' ? b.cwd : '') : undefined; const provider = code ? providerFor(c, text(b.provider, 20), on?.device_id || '') : ''; c.send(200, threadView(agentLoop.newThread(a, { provider, ...(code && sessionModel(provider, b)), kind: code ? 'code' : 'chat', title: text(b.title, 80), ...from(c), ...(on && { device: on.device }), cloud, on, project: !code && b.project ? own('projects', c, text(b.project)).id : '', cwd: on?.cwd || '', trust: !code ? '' : TRUST.includes(b.trust) ? b.trust : c.agent ? '' : config.codeTrust }))); },
   'GET /api/threads/:id': (c) => { const t = own('threads', c); c.send(200, { thread: threadView(t), messages: agentLoop.messagesOf(t.id), approvals: waitingIn(t.id) }); },
   async 'PATCH /api/threads/:id'(c) { const t = own('threads', c); const b = await c.json();
     if (t.kind === 'chat' && !isPlain(t.agent_id) && (b.title !== undefined || b.project !== undefined)) fail(400, 'A chat with an agent keeps its name and place.');
@@ -293,7 +294,7 @@ export const api = {
   'GET /api/mailboxes/:id': (c) => c.send(200, mailboxes.view(own('mailboxes', c), true)),
   async 'PATCH /api/mailboxes/:id'(c) { c.send(200, await mailboxes.change(own('mailboxes', c), await c.json())); },
   async 'DELETE /api/mailboxes/:id'(c) { await mailboxes.remove(own('mailboxes', c)); c.send(200, { ok: true }); },
-  'POST /api/mailboxes/:id/check'(c) { mailboxes.checkNow(own('mailboxes', c)); c.send(200, { ok: true }); },
+  async 'POST /api/mailboxes/:id/check'(c) { const b = own('mailboxes', c); if (isHere(b)) return c.send(200, await checkRecords(b)); mailboxes.checkNow(b); c.send(200, { ok: true }); },
   'GET /api/connectors/:id/mail': (c) => c.send(200, mailboxes.guess(own('connectors', c))),
   'GET /api/mail': (c) => c.send(200, mailboxes.allLinks(c.user)),
   'GET /api/agents/:id/mail': (c) => c.send(200, mailboxes.linksOf(realAgent(c))),
@@ -345,6 +346,7 @@ export const api = {
     if (b.memory) { if (!['full', 'balanced', 'low'].includes(b.memory)) fail(400, 'Unknown choice.'); if (b.memory !== config.memory) { const again = 'low' === b.memory || 'low' === config.memory; if (again) agentLoop.stopAllTurns(); saveConfig({ memory: b.memory }); if (again) await stopAll(); warm(); } }
     if (b.partner !== undefined) { const p = b.partner && partners(c.user.id).find((x) => (x.on ? `${x.kind}@${x.on}` : x.kind) === b.partner); if (b.partner && !p) fail(400, 'That is not installed there, or that computer is offline.'); saveConfig({ partner: b.partner || '', partnerOn: p?.name || '' }); }
     for (const [k, list, what] of [['partnerModel', 'models', 'model'], ['partnerEffort', 'efforts', 'effort']]) if (b[k] !== undefined) { if (!config.partner) fail(400, 'Choose Claude, Codex or OpenCode first.'); const all = (await partnerModels(c.user.id).catch((e) => fail(409, e.message)))[list]; if (!all.some((x) => x.id === b[k])) fail(400, all.length ? `Choose one of: ${all.map((x) => x.id).join(', ')}.` : 'There is nothing to choose here.'); const kind = config.partner.split('@')[0]; saveConfig({ partnerModels: { [kind]: { ...config.partnerModels[kind], [what]: b[k] } } }); }
+    if (b.codeTrust !== undefined) { if (!TRUST.includes(b.codeTrust)) fail(400, 'Unknown choice.'); saveConfig({ codeTrust: b.codeTrust }); }
     if (b.welcome === false) saveConfig({ welcome: false });
     if (typeof b.lan === 'boolean') await setLan(b.lan).catch((e) => fail(500, `Could not open the door: ${e.message}`));
     if (typeof b.advanced === 'boolean') saveConfig({ advanced: b.advanced }); if (b.uses) saveConfig({ uses: usesFrom(c.user.id, b.uses) }); if (b.uses || typeof b.advanced === 'boolean') { warm(); emitAll('changed', { what: 'threads' }); }

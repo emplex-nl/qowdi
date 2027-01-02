@@ -1,4 +1,5 @@
 // Which picture models there are and what each of them can do, and the one call that makes, changes, enlarges or cuts out one picture. Everything about it comes from the live lists of the providers.
+import { codexPicture } from './codexpaint.js';
 import { cloud, hasKey, listed } from './services.js';
 import { config } from './config.js';
 import { localImage } from './engine.js';
@@ -49,7 +50,9 @@ function local() {
   const list = config.library.filter((m) => m.kind === 'image').map((m) => ({ id: m.id, name: m.settings.name || 'Local model', ...of(m.settings) }));
   return list.length || !config.local.image?.model ? list : [{ id: '', name: config.local.image.name || 'Local model', ...of(config.local.image) }];
 }
-const LISTS = { venice, openrouter, local };
+// Codex draws with one model and decides about size and quality itself. A see-through background is all there is to choose; a shape can only be asked for in words.
+function codex() { const can = { id: 'gpt-image', shapes: [], shape: '', sizes: [], size: '', qualities: [], quality: '', limit: 8000, glass: true, wish: true, plan: 'ChatGPT plan', price: null }; return [{ id: 'gpt-image', name: 'GPT Image', make: can, edit: { ...can, max: 5 } }]; }
+const LISTS = { venice, openrouter, local, codex };
 export const models = async (engine) => LISTS[engine]();
 
 const CUTOUT = 'recraft/remove-background';
@@ -68,7 +71,7 @@ export async function openrouterPrice(id) {
 }
 
 // The model for a job. When it only makes new pictures, changing one goes to another model of the same provider.
-const usualOf = (engine) => engine === 'local' ? '' : config[engine].image;
+const usualOf = (engine) => engine === 'local' ? '' : engine === 'codex' ? 'gpt-image' : config[engine].image;
 const plain = (id) => ({ id, shapes: ['1:1', '4:3', '3:4'], shape: '1:1', sizes: [], qualities: [], limit: 8000, max: 4, png: true }); // not on the list, yet somebody chose it
 export async function pick(engine, model, op) {
   const list = await models(engine).catch((e) => { if (engine === 'openrouter') return []; throw e; }); const id = model || usualOf(engine); const kind = op === 'make' ? 'make' : 'edit';
@@ -84,6 +87,7 @@ const within = (v, r) => { const n = Number(v); return v === '' || v === null ||
 const word = (v, list) => list?.includes(v) ? v : undefined;
 export function fit(can, s) {
   const o = { shape: word(s.shape, can.shapes) || can.shape || undefined, size: word(s.size, can.sizes) || can.size || undefined, quality: word(s.quality, can.qualities) || can.quality || undefined };
+  if (can.wish && COMMON.includes(s.shape)) o.wish = s.shape;
   if (can.negative && s.negative) o.negative = String(s.negative).trim().slice(0, can.limit); if (can.steps) { const n = within(s.steps, can.steps); if (n) o.steps = Math.round(n); } if (can.guidance) { const n = within(s.guidance, can.guidance); if (n) o.guidance = n; }
   if (can.styles && typeof s.style === 'string' && s.style) o.style = s.style.slice(0, 80); if (can.glass && s.glass) o.glass = true; if (can.seed) { const n = within(s.seed, { min: 0, max: 999_999_999 }); if (n !== undefined) o.seed = Math.round(n); }
   if (can.canvas) { const k = can.canvas; const snap = (n) => Math.min(k.max, Math.max(k.min, Math.round(n / k.step) * k.step)); const r = o.shape && o.shape !== 'auto' ? ratio(o.shape) : 1; let w = Number(s.width); let h = Number(s.height); if (!(w > 0 && h > 0)) { const side = Math.sqrt(1024 * 1024 * r); const f = Math.min(1, k.max / Math.max(side, side / r)); w = side * f; h = side / r * f; if (o.shape === 'auto') w = h = 0; } else if (o.shape !== 'auto') o.shape = undefined; if (w) { o.width = snap(w); o.height = snap(h); } }
@@ -92,7 +96,7 @@ export function fit(can, s) {
 export const shapeFor = (can, width, height) => can.canvas ? { width, height } : { shape: near(can.shapes.length ? can.shapes : COMMON, width / height) };
 
 // Everything that can go wrong, in words that say what to do.
-const NAME = { venice: 'Venice', openrouter: 'OpenRouter', local: 'This computer' };
+const NAME = { venice: 'Venice', openrouter: 'OpenRouter', local: 'This computer', codex: 'Codex' };
 export function problem(engine, status, body, text) {
   const said = String(body?.error?.message || (typeof body?.error === 'string' && body.error) || body?.message || text || '').slice(0, 300); const who = NAME[engine]; const refused = 'This was refused by the safety rules of the model. Say it differently, or choose another model.';
   if (status === 401) return oops('key', `${who} does not accept the key. Check it in Settings, Models.`, 502);
@@ -126,6 +130,7 @@ export async function paint({ engine, can, name }, s, { signal, onStep } = {}) {
     let { width, height } = s; if (!width) { const [w, h] = images[0] ? sizeOf(images[0]) : [1, 1]; const f = Math.sqrt(1024 * 1024 / (w * h)); [width, height] = [w * f, h * f].map((n) => Math.min(1536, Math.max(256, Math.round(n / 16) * 16))); }
     return { bytes: proper(await localImage({ prompt, width, height, steps: s.steps, seed: s.seed, references: images, signal, onStep, m: s.local })), cost: 0 };
   }
+  if (engine === 'codex') return { bytes: proper(await codexPicture({ words: prompt, pictures: images, glass: s.glass, shape: s.wish }, { signal })), cost: 0 }; // part of the ChatGPT plan
   if (engine === 'venice') {
     if (op === 'upscale' || op === 'background') { const { bytes } = await ask('venice', op === 'upscale' ? '/image/upscale' : '/image/background-remove', { image: b64(images[0]), ...(op === 'upscale' && { scale: s.scale }) }, signal); return { bytes: proper(bytes), cost: s.price || 0 }; }
     const both = { prompt, safe_mode: true, ...(s.shape && { aspect_ratio: s.shape }), ...(s.size && { resolution: s.size }), ...(s.quality && { quality: s.quality }), ...(s.glass && { transparent_background: true }) }; const cost = priceOf(can, { ...s, sources: images.length }) || 0;

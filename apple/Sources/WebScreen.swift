@@ -6,6 +6,9 @@ import WebKit
     static let shared = Page()
     @ObservationIgnored let web: WKWebView
     @ObservationIgnored private var tint: NSKeyValueObservation?
+    #if os(macOS)
+    @ObservationIgnored private var system: NSKeyValueObservation?
+    #endif
     var trouble: String?
     var saved: URL?
     private var address: Address?
@@ -32,6 +35,11 @@ import WebKit
         web.navigationDelegate = self; web.uiDelegate = self
         #if os(macOS)
         web.allowsBackForwardNavigationGestures = true
+        // A page that loads has no colour yet, and a sign-in page of someone else has its own: then the last one stays.
+        tint = web.observe(\.themeColor, options: [.new]) { [weak self] w, _ in MainActor.assumeIsolated { if let c = w.themeColor, self?.atHome == true { Tint.shared.use(c) } } }
+        Tint.shared.fill(web); web.alphaValue = 0 // until the page is there you see the window in its last colour, not a white page
+        // The window follows the theme, but the page has to keep seeing how the Mac itself is set. Otherwise a theme that follows the system never changes back.
+        system = NSApplication.shared.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak web] app, _ in MainActor.assumeIsolated { web?.appearance = app.effectiveAppearance } }
         #endif
         // On a phone a swipe from the left opens the menu of the page.
         #if os(iOS)
@@ -90,7 +98,12 @@ extension Page: WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { trouble = nil; if let path = next { next = nil; Task { try? await Task.sleep(for: .seconds(1)); go(path) } } }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: any Error) { fail(e) }
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: any Error) { fail(e) }
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { hangUp() }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
+        hangUp()
+        #if os(macOS)
+        w.alphaValue = 1
+        #endif
+    }
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { hangUp(); load() }
     private func hangUp() {
         #if os(iOS)
@@ -139,4 +152,31 @@ struct WebHost: UIViewRepresentable { func makeUIView(context: Context) -> WKWeb
 struct Share: UIViewControllerRepresentable { let url: URL; func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [url], applicationActivities: nil) }; func updateUIViewController(_ v: UIActivityViewController, context: Context) {} }
 #else
 struct WebHost: NSViewRepresentable { func makeNSView(context: Context) -> WKWebView { Page.shared.web }; func updateNSView(_ v: WKWebView, context: Context) {} }
+
+/// The title bar has the colour of the theme, and a light or dark title and menus that fit it. Remembered, so the window already opens in it.
+@Observable final class Tint {
+    static let shared = Tint()
+    private(set) var color: NSColor?
+    @ObservationIgnored private let windows = NSHashTable<NSWindow>.weakObjects()
+    private init() { if let c = UserDefaults.standard.array(forKey: "tint") as? [Double], c.count == 3 { color = NSColor(srgbRed: c[0], green: c[1], blue: c[2], alpha: 1) } }
+    func use(_ new: NSColor) {
+        guard let c = new.usingColorSpace(.sRGB)?.withAlphaComponent(1), c != color else { return }
+        color = c; UserDefaults.standard.set([c.redComponent, c.greenComponent, c.blueComponent].map(Double.init), forKey: "tint")
+        for w in windows.allObjects { paint(w) }; fill(Page.shared.web)
+    }
+    func dress(_ w: NSWindow) { windows.add(w); paint(w) }
+    func fill(_ web: WKWebView) { if let color { web.underPageBackgroundColor = color } }
+    private func paint(_ w: NSWindow) {
+        guard let c = color else { return }
+        func part(_ x: CGFloat) -> Double { let x = Double(x); return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        let light = 0.2126 * part(c.redComponent) + 0.7152 * part(c.greenComponent) + 0.0722 * part(c.blueComponent)
+        w.appearance = NSAppearance(named: light > 0.18 ? .aqua : .darkAqua); w.backgroundColor = c; w.titlebarAppearsTransparent = true
+    }
+}
+/// Put behind a view, it gives the window of that view the colour. A sheet is a window too.
+struct Tinted: NSViewRepresentable {
+    final class Spot: NSView { override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if let window { Tint.shared.dress(window) } } }
+    func makeNSView(context: Context) -> Spot { Spot() }
+    func updateNSView(_ v: Spot, context: Context) {}
+}
 #endif

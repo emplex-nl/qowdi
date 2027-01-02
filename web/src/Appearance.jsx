@@ -4,7 +4,7 @@ import { MODES, THEMES } from './themes.js';
 import './appearance.css';
 
 // A small Qowdi, drawn with the real colours and corners of a theme
-const Mini = ({ kind, id }) => <span className="mini" data-theme={kind} data-skin={id || undefined} aria-hidden="true"><span className="mini-side"><i /><i className="on" /><i /><i /></span><span className="mini-card"><b>Aa</b><i className="mini-mine" /><i /><i className="short" /><span className="mini-box"><i className="mini-go" /></span></span></span>;
+const Mini = ({ kind, id }) => <span className="mini" data-theme={kind} data-skin={id || undefined} aria-hidden="true"><span className="mini-side"><i /><i className="on" /><i /><i /></span><span className="mini-card"><b>Aa</b><i className="mini-mine" /><i /><span className="mini-box"><i className="mini-go" /></span></span></span>;
 // Picking a theme shows it, except when the device decides between light and dark
 const Group = ({ kind, title }) => {
   const look = useStore((s) => s.look);

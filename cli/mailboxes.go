@@ -26,6 +26,11 @@ func (u *ui) mailboxes() ([]item, string, error) {
 		about := b.S("problem")
 		if about == "" {
 			about = filled(b.S("address"), strings.Join(who, ", "))
+			if h := b.O("here"); h != nil && !h.B("ready") {
+				about = filled(about, "Records to set")
+			} else if h != nil && h.N("proven") == 0 {
+				about = filled(about, "Waiting for the first mail")
+			}
 		}
 		out = append(out, item{title: b.S("name"), about: about, value: onOff(b.B("enabled")), do: jump(func() *page {
 			return &page{title: b.S("name"), load: func() ([]item, string, error) { return u.mailbox(id) }}
@@ -35,7 +40,11 @@ func (u *ui) mailboxes() ([]item, string, error) {
 	for _, p := range providers {
 		out = append(out, item{title: p[1], do: ask(u.mailAccount(p[0], p[1], p[2], nil))})
 	}
-	return append(out, item{title: "Your own domain", about: "Every agent its own address", do: ask(u.domain(nil))}, item{title: "MCP server", about: "Also for Outlook and Microsoft 365", do: jump(func() *page {
+	return append(out, item{title: "Your own domain", about: "Every agent its own address", do: jump(func() *page {
+		return &page{title: "Your own domain", load: func() ([]item, string, error) {
+			return []item{{title: "On this server", about: "Qowdi receives and sends by itself", do: ask(u.ownDomain())}, {title: "Through Cloudflare", about: "For a domain that is on Cloudflare", do: ask(u.domain(nil))}}, "", nil
+		}}
+	})}, item{title: "MCP server", about: "Also for Outlook and Microsoft 365", do: jump(func() *page {
 		return &page{title: "Mail from an MCP server", load: func() ([]item, string, error) {
 			l, err := u.c.all("connectors")
 			var out []item
@@ -140,6 +149,10 @@ func (u *ui) mailbox(id string) ([]item, string, error) {
 		out = append(out, item{title: "Account", value: b.S("address"), do: ask(u.mailAccount(b.S("provider"), name, "", b))})
 	case "domain":
 		gone = "The mail your agents got on this domain is deleted too. You cannot undo this."
+		if b.O("here") != nil {
+			out = append(out, item{title: "Records", do: jump(func() *page { return u.records(b) })}, item{title: "Domain", value: b.S("address"), do: ask(u.ownMail(nil, b))})
+			break
+		}
 		out = append(out, item{title: "Domain", value: b.S("address"), do: ask(u.domain(b))}, item{title: "Cloudflare steps", do: jump(func() *page {
 			if b.S("worker") == "" {
 				return &page{title: "Cloudflare steps", note: "Mail for a domain can only come in when this server has an address on the internet. Set that up first."}
@@ -168,7 +181,11 @@ func (u *ui) mailOf(name, id string) *page {
 			replies, f = len(f), append(f, field{label: "Answer without asking", hint: "Only to the person who wrote, when it is certain who that is", value: map[bool]string{true: "yes", false: "no"}[x.B("reply")], choices: [][2]string{{"no", "No"}, {"yes", "Yes"}}})
 		}
 		if domain {
-			where, f = len(f), append(f, field{label: "Address", value: x.S("own"), hint: strings.ToLower(name) + "@" + box.S("address")})
+			hint := strings.ToLower(name) + "@" + box.S("address")
+			if h := box.O("here"); h.B("forward") {
+				hint += " or @" + h.S("main")
+			}
+			where, f = len(f), append(f, field{label: "Address", value: x.S("own"), hint: hint})
 		} else if box.S("kind") == "imap" {
 			where, f = len(f), append(f, field{label: "Only mail to", value: x.S("own"), opt: true, hint: "For when one mailbox has more than one address"})
 		}

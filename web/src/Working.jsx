@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Me } from './Avatar.jsx';
 import { agentOf, ago, del, file, go, post, useLoad, useStore } from './lib.js';
 import { Area, Btn, Do, Form, Icon, Loaded, More, Sheet, Sure } from './ui.jsx';
 import { Face } from './Face.jsx';
@@ -40,7 +41,7 @@ export function Talk({ id, onClose }) {
   const me = useStore((s) => s.me); const talk = useLoad(`team/${id}`, ['team', 'goals']); const t = talk.data; const busy = t && BUSY.includes(t.status === 'open' ? 'working' : t.status);
   const KIND = { ask: '', reply: 'answered', info: '', user: '', passed: 'handed this over' };
   return <Sheet title={t ? t.title : 'Between agents'} onClose={onClose}><Loaded of={talk}>{() => <><div className="row"><Pair from={faceOf(me, t.from)} to={faceOf(me, t.to)} state={faceState(t.status)} /><p className="grow small muted" role="status">{[whoAsked(me, t), talkState(t)].filter(Boolean).join(' · ')}</p>{busy && t.goalId && <Do act={async () => { await post(`team/${id}/stop`); talk.reload(); }}>Stop</Do>}</div>
-    <ol className="plain talkover" aria-label="Conversation">{t.notes.map((n) => { const a = n.who === 'me' ? null : faceOf(me, n.who); return <li key={n.id}>{a ? <Face look={a.look} size={28} /> : <span className="initial" aria-hidden="true">{me.user.name?.[0]?.toUpperCase()}</span>}<div><p className="small"><strong>{a ? a.name : 'You'}</strong> <span className="muted">{[KIND[n.kind], ago(n.created)].filter(Boolean).join(' · ')}</span></p><p className="said-it">{n.text}</p>{!!n.files?.length && <p className="small">{n.files.map((f) => <a key={f.id || f} href={file(f.id || f)} target="_blank" rel="noreferrer">{f.name || 'File'}</a>)}</p>}</div></li>; })}</ol>
+    <ol className="plain talkover" aria-label="Conversation">{t.notes.map((n) => { const a = n.who === 'me' ? null : faceOf(me, n.who); return <li key={n.id}>{a ? <Face look={a.look} size={28} /> : <Me size={28} />}<div><p className="small"><strong>{a ? a.name : 'You'}</strong> <span className="muted">{[KIND[n.kind], ago(n.created)].filter(Boolean).join(' · ')}</span></p><p className="said-it">{n.text}</p>{!!n.files?.length && <p className="small">{n.files.map((f) => <a key={f.id || f} href={file(f.id || f)} target="_blank" rel="noreferrer">{f.name || 'File'}</a>)}</p>}</div></li>; })}</ol>
     {t.goalId && t.kind !== 'info' && <Form className="row" onSend={async ({ text }, f) => { await post(`team/${id}/messages`, { text }); f.reset(); talk.reload(); }}>{(sending) => <><div className="grow"><Area name="text" rows={1} required maxLength={8000} aria-label="Say something to both" placeholder={`Message ${faceOf(me, t.to).name}`} /></div><Btn disabled={sending}>Send</Btn></>}</Form>}
     {t.threadId && <div className="ends"><Btn type="button" variant="text" onClick={() => { onClose(); go(`/chat/${t.threadId}`); }}>Open the work of {faceOf(me, t.to).name}</Btn></div>}</>}</Loaded></Sheet>;
 }
