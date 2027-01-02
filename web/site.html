@@ -47,6 +47,7 @@
           <h1>Your own AI,<br />at home</h1>
           <p class="lead">Qowdi puts chat, agents, code, calls and an API on a computer you own. You use it from your phone, your Mac, the browser or the terminal.</p>
           <p class="go"><a class="button big" href="https://qowdi-demo.emplex.nl">Try the demo</a><a class="more" href="#install">Install it</a></p>
+          <p class="fine new">Version 1.0. <a href="https://github.com/emplex-nl/qowdi/releases/latest">See what’s new</a></p>
         </div>
         <svg class="q large" viewBox="9 9 82 82" aria-hidden="true"><circle cx="48" cy="48" r="31" fill="none" stroke="currentColor" stroke-width="12" /><path d="M62 64 82 85" stroke="currentColor" stroke-width="12" stroke-linecap="round" /><g class="eyes" fill="currentColor"><circle cx="39" cy="47" r="5.5" /><circle cx="57" cy="47" r="5.5" /></g></svg>
       </section>
@@ -154,17 +155,19 @@ answer = client.responses.create(
       <section class="wide" id="more">
         <div class="head"><h2>Arrange it your way</h2><p>It starts simple. What you don’t need stays out of sight, and what you do need is a switch away.</p></div>
         <dl class="list">
-          <div><dt>A model for each job</dt><dd>One for chat, another for code, a different one for a single agent.</dd></div>
-          <div><dt>Live calls</dt><dd>Choose a model that hears and speaks in one go.</dd></div>
+          <div><dt>Any provider</dt><dd>Local models, OpenRouter, Venice, Claude, Codex or OpenCode. Choose one for everything, or one for each agent.</dd></div>
+          <div><dt>Live calls</dt><dd>Call any agent and talk over it, also when it runs on a local model.</dd></div>
           <div><dt>Long tasks</dt><dd>They go on in the background while you do something else.</dd></div>
           <div><dt>Files per agent</dt><dd>What an agent made or was given stays with that agent.</dd></div>
           <div><dt>Teamwork</dt><dd>Agents ask each other for help, hand over work, and make a new agent when you want one.</dd></div>
+          <div><dt>Mail</dt><dd>Give an agent a mailbox you have, or an address on your own domain that your server handles itself.</dd></div>
+          <div><dt>Memory</dt><dd>Agents find what fits your question, also when you use other words. You can change or delete all of it.</dd></div>
           <div><dt>Board</dt><dd>A kanban board you share with your agents. You choose the columns and who works in them.</dd></div>
           <div><dt>Calendar</dt><dd>Your own plans next to theirs. Give an agent a task on a date, or just remind yourself.</dd></div>
           <div><dt>Garden</dt><dd>A small place where your agents walk, work and wave when they need you.</dd></div>
           <div><dt>Diagrams</dt><dd>Drawn in the chat, where you would see code.</dd></div>
           <div><dt>Links</dt><dd>They open in a browser next to the chat, and you just type in it.</dd></div>
-          <div><dt>Themes</dt><dd>Light, dark, or one of fifteen others, such as Tokyo Night and Catppuccin.</dd></div>
+          <div><dt>Themes</dt><dd>Fourteen light and fourteen dark ones, such as Tokyo Night and Catppuccin.</dd></div>
           <div><dt>Paying</dt><dd>An agent asks before every payment, unless you switch that off for it.</dd></div>
         </dl>
       </section>
@@ -206,9 +209,9 @@ answer = client.responses.create(
       <section class="wide" id="questions">
         <h2>Questions</h2>
         <div class="asks">
-          <details><summary>Does anything leave my computer?</summary><p>Your chats, files and memories stay there. When an agent searches the web, opens a site or uses a service you connected, that request goes out from your computer. If you switch on OpenRouter, your messages go to the model you pick there.</p></details>
+          <details><summary>Does anything leave my computer?</summary><p>Your chats, files and memories stay there. When an agent searches the web, opens a site or uses a service you connected, that request goes out from your computer. If you choose OpenRouter, Venice, Claude, Codex or OpenCode, your messages go to the company behind it.</p></details>
           <details><summary>Can I use it away from home?</summary><p>Yes, over a private network such as Tailscale, or on your own domain. The server never opens itself to the internet.</p></details>
-          <details><summary>What does it cost?</summary><p>Nothing. Qowdi is open source under the MIT license, and local models are free to run. You pay for power, and for OpenRouter if you use it.</p></details>
+          <details><summary>What does it cost?</summary><p>Nothing. Qowdi is open source under the MIT license, and local models are free to run. You pay for power, and for an online provider if you use one.</p></details>
           <details><summary>Is there an iPhone app?</summary><p>The web app works on iPhone and Android, with notifications and calls. A native iPhone app is in the repository and will come to the App Store later.</p></details>
           <details><summary>Can I make an account here?</summary><p>No. This address is somebody’s own server, and signing in is for the owner. Yours will have your account.</p></details>
         </div>

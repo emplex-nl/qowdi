@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0, 2 January 2027
+
+The first full version of Qowdi.
+
+- **Code on a phone has more room.** The model is no longer in the message bar. Open the three dots at the top right and choose *Model* to change it in a popup.
+- The website, the README and their pictures show Qowdi as it is now.
+
 ## 0.10.0, 2 January 2027
 
 **Providers**

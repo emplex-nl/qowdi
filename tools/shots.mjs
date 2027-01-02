@@ -1,21 +1,19 @@
-// Takes the pictures of the landing page and the README from the demo, so they never show anything real.
-// Usage: node tools/shots.mjs <address of the demo> <chrome>
-import { writeFileSync } from 'node:fs';
+// Takes the pictures of the README from the demo in web/dist, so they never show anything real. First: npm run build.
+// Usage: node tools/shots.mjs [chrome]
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { extname, join } from 'node:path';
 import { chromium } from 'playwright-core';
 
-const [base = 'https://qowdi-demo.emplex.nl', executablePath] = process.argv.slice(2);
+const AT = 'https://qowdi-demo.emplex.nl'; const DIST = 'web/dist'; const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/json' };
 const DESK = { width: 1280, height: 800 }; const PHONE = { width: 390, height: 800 };
-const say = async (p) => { await p.locator('.composer textarea').first().fill('Name three birds that stay all winter.'); await p.keyboard.press('Enter'); await p.waitForTimeout(2600); };
-const SHOTS = [
-  ['agent', '/chat/robin-now', DESK], ['code', '/code/pourover', DESK], ['pictures', '/pictures', { width: 1280, height: 640 }], ['api', '/platform/playground', DESK, say], ['chat', '/chat/bike-to-work', DESK],
-  ['phone-watching', '/watching', PHONE], ['phone-ask', '/chat/robin-now', PHONE], ['phone-call', '/chat/new/robin', PHONE, async (p) => { await p.getByLabel('Start a voice call').click(); await p.waitForTimeout(4200); }], ['phone-code', '/code/pourover', PHONE], ['phone-chat', '/chat/bike-to-work', PHONE], ['phone-pictures', '/pictures', PHONE],
-];
-const browser = await chromium.launch({ executablePath, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
-const take = async ([name, path, viewport, act], colorScheme) => {
-  const c = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme, locale: 'en-GB', isMobile: viewport === PHONE, hasTouch: viewport === PHONE }); await c.addInitScript((t) => { localStorage.theme = t; }, colorScheme);
-  const p = await c.newPage(); await p.goto(base + path); await p.addStyleTag({ content: '.update { display: none !important; }' }); await p.waitForTimeout(1800); await act?.(p);
-  const s = await c.newCDPSession(p); const { data } = await s.send('Page.captureScreenshot', { format: 'webp', quality: 86 });
-  writeFileSync(`web/public/site/${name}-${colorScheme}.webp`, Buffer.from(data, 'base64')); await c.close();
-};
-for (const theme of ['light', 'dark']) await Promise.all(SHOTS.map((s) => take(s, theme)));
+const SHOTS = [['chat', '/chat/bike-to-work', DESK], ['code', '/code/pourover', DESK, (p) => p.getByText('Your app').click()], ['phone', '/chat/robin-now', PHONE]];
+const browser = await chromium.launch({ executablePath: process.argv[2] });
+await Promise.all(SHOTS.map(async ([name, path, viewport, act]) => {
+  const c = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: 'light', locale: 'en-GB', isMobile: viewport === PHONE, hasTouch: viewport === PHONE, serviceWorkers: 'block' });
+  await c.addInitScript(() => { localStorage.theme = 'light'; });
+  // The address of the demo, with the files of this build
+  await c.route(`${AT}/**`, (r) => { let f = join(DIST, new URL(r.request().url()).pathname.replace(/^\/api\/(?:files|studio\/thumb)\/(.+)/, '/demo/files/$1.jpg')); if (!existsSync(f) || statSync(f).isDirectory()) f = join(DIST, 'demo.html'); return r.fulfill({ body: readFileSync(f), contentType: TYPES[extname(f)] || 'application/octet-stream' }); });
+  const p = await c.newPage(); await p.goto(AT + path); await p.addStyleTag({ content: '.update { display: none !important; }' }); await p.waitForTimeout(1800); await act?.(p); await p.waitForTimeout(1500);
+  await p.screenshot({ path: `docs/images/${name}.png` }); await c.close();
+}));
 await browser.close();

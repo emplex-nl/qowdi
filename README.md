@@ -29,7 +29,7 @@ You chat with it, call it, let it browse, have it make pictures, give it work fo
 - **Agents that work together.** They ask each other for help, hand over work, and can make a new agent when you ask for one. Each keeps its own files.
 - **You always know who needs you.** The sidebar shows who is working, who waits for you and what you have not read.
 - **Call any agent.** It answers with its own model, also a local one, and you can talk over it. If you want, choose a model that hears and speaks in one go, through OpenRouter.
-- **Themes.** Light, dark and fifteen others, such as Tokyo Night, Catppuccin, Material and Nord.
+- **Themes.** Fourteen light and fourteen dark ones, such as Tokyo Night, Catppuccin, Material and Nord.
 - **Diagrams, context and details (plugins).** Mermaid diagrams in the chat, and how full a chat is, what it read and what it took.
 - **A board (plugin).** Your own columns, and who picks up what.
 - **Paying is your call.** An agent asks before every payment. You can switch that off for one agent.
@@ -53,8 +53,8 @@ curl -fsSL https://qowdi.emplex.nl/install.sh | sh
 
 It puts one program in `~/.local/bin`, checks the download and starts it. You then choose:
 
-- **Host it here.** The server installs itself, starts by itself and opens in your browser. The rest happens there, step by step: your account, the models, your phone.
-- **Sign in to a server** you already have.
+- **Host.** The server installs itself, starts by itself and opens in your browser. The rest happens there, step by step: your account, the models, your phone.
+- **Connect.** Sign in to a server you already have.
 
 `qowdi host` does the first one directly. `qowdi host remove` takes the server away again and leaves your data. New versions install themselves, and a restart starts using them.
 
@@ -107,7 +107,7 @@ Choose one in Settings and it answers everywhere, or choose one for a single age
 
 Do you have Claude Code, Codex or OpenCode on your server, or on a computer that runs Qowdi? Then a new code session lets you choose between them, OpenRouter and your own models: first who does the work, then whether it runs on your computer or on the server. In the terminal it is `qowdi code --with codex`.
 
-They can also answer your chats. Choose the usual one under **Settings, Models**, with the model and how long it thinks, or with `qowdi engine claude opus`. They use the account you signed in with there. Your agents, calls and automations keep using your own models.
+They can also answer your chats. Choose the usual one under **Settings, Models**, with the model and how long it thinks, or with `qowdi engine claude opus`. They use the account you signed in with there. Mail, automations and watching always use a local, OpenRouter or Venice model, because others can write that text.
 
 ## In your editor
 

@@ -159,7 +159,10 @@ export function ModelButton({ engine, value, name, disabled, onSave }) {
   return <><Btn type="button" size="small" variant="text" className="modelname" disabled={disabled} aria-label={`Model: ${name}`} aria-haspopup="dialog" onClick={() => setOpen(true)}><span className="where"><Logo of={engine} size={14} /><span className="cut">{name}</span><Icon name="less" size={14} /></span></Btn>
     {open && <ModelSheet engine={engine} value={value} onSave={onSave} onClose={() => setOpen(false)} />}</>;
 }
-export const SessionModel = ({ t, busy }) => { const s = useStore((x) => x.me.status); const engine = isPartner(t.provider) && t.place === 'device' ? `${t.provider}@${t.deviceId}` : t.provider; if (!engine) return null;
-  return <ModelButton engine={engine} value={t} name={t.modelName || usualModel(s, t.provider)} disabled={busy || (t.place === 'device' && !t.online)} onSave={({ model, effort }) => patch(`threads/${t.id}`, { model, effort })} />; };
+const engineFor = (t) => isPartner(t.provider) && t.place === 'device' ? `${t.provider}@${t.deviceId}` : t.provider; const saveFor = (t) => ({ model, effort }) => patch(`threads/${t.id}`, { model, effort });
+// The name of the model a session uses, and whether it can change now
+export const modelFor = (s, t) => ({ name: t.modelName || usualModel(s, t.provider), fixed: t.place === 'device' && !t.online });
+export const SessionModel = ({ t, busy }) => { const s = useStore((x) => x.me.status); if (!t.provider) return null; const { name, fixed } = modelFor(s, t); return <ModelButton engine={engineFor(t)} value={t} name={name} disabled={busy || fixed} onSave={saveFor(t)} />; };
+export const SessionModelSheet = ({ t, onClose }) => <ModelSheet engine={engineFor(t)} value={t} onSave={saveFor(t)} onClose={onClose} />;
 // What a session uses when you choose nothing
 export const usualModel = (s, provider) => { const u = s.advanced && s.uses?.code; return (u && kindOf(u.engine) === provider && modelOf(s, u)) || (kindOf(s.partner) === provider && s.partnerModel) || (!isPartner(provider) && modelOf(s, { engine: provider, model: '' })) || 'Standard model'; };
